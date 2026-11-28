@@ -2,7 +2,6 @@
 
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 return new class extends Migration
@@ -52,12 +51,10 @@ return new class extends Migration
         ];
 
         foreach ($relations as [$tableName, $column, $referencedTable, $referencedColumn, $constraint]) {
-            $exists = DB::table('information_schema.TABLE_CONSTRAINTS')
-                ->where('TABLE_SCHEMA', DB::raw('DATABASE()'))
-                ->where('TABLE_NAME', $tableName)
-                ->where('CONSTRAINT_NAME', $constraint)
-                ->where('CONSTRAINT_TYPE', 'FOREIGN KEY')
-                ->exists();
+            $exists = collect(Schema::getForeignKeys($tableName))
+                ->contains(function (array $foreignKey) use ($constraint) {
+                    return ($foreignKey['name'] ?? null) === $constraint;
+                });
 
             if ($exists) {
                 continue;

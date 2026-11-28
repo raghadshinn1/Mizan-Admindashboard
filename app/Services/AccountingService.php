@@ -8,7 +8,7 @@ use App\Models\FiscalPeriod;
 use App\Models\JournalEntry;
 use App\Models\JournalLine;
 use App\Models\User;
-use Illuminate\Support\Facades\DB;
+use App\Models\NumberSequence;
 use Illuminate\Validation\ValidationException;
 
 class AccountingService
@@ -17,7 +17,7 @@ class AccountingService
     {
         Company::query()->whereKey($companyId)->lockForUpdate()->firstOrFail();
 
-        $sequence = DB::table('number_sequences')
+        $sequence = NumberSequence::query()
             ->where('company_id', $companyId)
             ->where('seq_key', $key)
             ->where('seq_year', $year)
@@ -25,15 +25,11 @@ class AccountingService
             ->first();
 
         if ($sequence) {
-            $number = $sequence->last_number + 1;
-            DB::table('number_sequences')
-                ->where('company_id', $companyId)
-                ->where('seq_key', $key)
-                ->where('seq_year', $year)
-                ->update(['last_number' => $number]);
+            $number = (int) $sequence->last_number + 1;
+            $sequence->update(['last_number' => $number]);
         } else {
             $number = 1;
-            DB::table('number_sequences')->insert([
+            NumberSequence::create([
                 'company_id' => $companyId,
                 'seq_key' => $key,
                 'seq_year' => $year,

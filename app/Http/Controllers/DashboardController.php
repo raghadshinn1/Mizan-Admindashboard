@@ -4,12 +4,11 @@ namespace App\Http\Controllers;
 
 use App\Models\Company;
 use App\Models\Invoice;
-use App\Models\JournalEntry;
 use App\Models\AuditLog;
 use App\Models\FiscalPeriod;
+use App\Models\JournalLine;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
 
 class DashboardController extends Controller
 {
@@ -147,50 +146,46 @@ class DashboardController extends Controller
         $chartStart = $today->copy()->startOfMonth()->subMonths(11);
         $chartEnd = $today->copy()->endOfMonth();
 
-        $monthlyTotals = DB::table('journal_lines')
-            ->join('journal_entries', 'journal_lines.journal_entry_id', '=', 'journal_entries.id')
-            ->join('accounts', 'journal_lines.account_id', '=', 'accounts.id')
-            ->where('journal_entries.company_id', $company->id)
-            ->where('journal_entries.status', 'posted')
-            ->whereBetween('journal_entries.entry_date', [
-                $chartStart->toDateString(),
-                $chartEnd->toDateString(),
-            ])
-            ->selectRaw('
-                YEAR(journal_entries.entry_date) as year,
-                MONTH(journal_entries.entry_date) as month,
-                SUM(
-                    CASE
-                        WHEN accounts.type = "revenue"
-                        THEN journal_lines.credit - journal_lines.debit
-                        ELSE 0
-                    END
-                ) as income,
-                SUM(
-                    CASE
-                        WHEN accounts.type = "expense"
-                        THEN journal_lines.debit - journal_lines.credit
-                        ELSE 0
-                    END
-                ) as expense
-            ')
-            ->groupByRaw('YEAR(journal_entries.entry_date), MONTH(journal_entries.entry_date)')
-            ->get()
-            ->keyBy(function ($item) {
-                return $item->year . '-' . $item->month;
-            });
+        $monthlyTotals = collect();
+        $ledgerLines = JournalLine::query()
+            ->with(['account', 'journalEntry'])
+            ->whereHas('journalEntry', function ($query) use ($company, $chartStart, $chartEnd) {
+                $query->where('company_id', $company->id)
+                    ->where('status', 'posted')
+                    ->whereBetween('entry_date', [$chartStart->toDateString(), $chartEnd->toDateString()]);
+            })
+            ->get();
+
+        foreach ($ledgerLines as $line) {
+            $entry = $line->journalEntry;
+            $account = $line->account;
+            if (! $entry || ! $account) {
+                continue;
+            }
+
+            $key = $entry->entry_date->year . '-' . $entry->entry_date->month;
+            $total = $monthlyTotals->get($key, ['income' => 0, 'expense' => 0]);
+
+            if ($account->type === 'revenue') {
+                $total['income'] += (float) $line->credit - (float) $line->debit;
+            } elseif ($account->type === 'expense') {
+                $total['expense'] += (float) $line->debit - (float) $line->credit;
+            }
+
+            $monthlyTotals->put($key, $total);
+        }
 
         $chart = [];
 
         for ($i = 0; $i < 12; $i++) {
             $month = $chartStart->copy()->addMonths($i);
             $key = $month->year . '-' . $month->month;
-            $data = $monthlyTotals->get($key);
+            $data = $monthlyTotals->get($key, ['income' => 0, 'expense' => 0]);
 
             $chart[] = [
                 'month' => $month->format('M'),
-                'income' => (float) ($data->income ?? 0),
-                'expense' => (float) ($data->expense ?? 0),
+                'income' => (float) ($data['income'] ?? 0),
+                'expense' => (float) ($data['expense'] ?? 0),
             ];
         }
 
@@ -212,25 +207,31 @@ class DashboardController extends Controller
 
         unset($item);
 
-        $expenseAccounts = DB::table('journal_lines')
-            ->join('journal_entries', 'journal_lines.journal_entry_id', '=', 'journal_entries.id')
-            ->join('accounts', 'journal_lines.account_id', '=', 'accounts.id')
-            ->where('journal_entries.company_id', $company->id)
-            ->where('journal_entries.status', 'posted')
-            ->where('accounts.type', 'expense')
-            ->whereBetween('journal_entries.entry_date', [
-                $currentMonthStart->toDateString(),
-                $currentMonthEnd->toDateString(),
-            ])
-            ->groupBy('accounts.id', 'accounts.name')
-            ->select(
-                'accounts.name',
-                DB::raw('SUM(journal_lines.debit - journal_lines.credit) as amount')
-            )
-            ->havingRaw('SUM(journal_lines.debit - journal_lines.credit) > 0')
-            ->orderByDesc('amount')
-            ->get();
+        $expenseAccounts = collect();
+        JournalLine::query()
+            ->with(['account', 'journalEntry'])
+            ->whereHas('journalEntry', function ($query) use ($company, $currentMonthStart, $currentMonthEnd) {
+                $query->where('company_id', $company->id)
+                    ->where('status', 'posted')
+                    ->whereBetween('entry_date', [$currentMonthStart->toDateString(), $currentMonthEnd->toDateString()]);
+            })
+            ->whereHas('account', function ($query) {
+                $query->where('type', 'expense');
+            })
+            ->get()
+            ->groupBy(fn (JournalLine $line) => $line->account_id)
+            ->each(function ($lines, $accountId) use ($expenseAccounts) {
+                $account = $lines->first()->account;
+                $amount = $lines->sum(fn (JournalLine $line) => (float) $line->debit - (float) $line->credit);
+                if ($amount > 0) {
+                    $expenseAccounts->push((object) [
+                        'name' => $account?->name ?? 'Account #' . $accountId,
+                        'amount' => $amount,
+                    ]);
+                }
+            });
 
+        $expenseAccounts = $expenseAccounts->sortByDesc('amount')->values();
         $expenseTotal = $expenseAccounts->sum('amount');
 
         $expenses = $expenseAccounts->map(function ($expense) use ($expenseTotal, $currency) {
@@ -322,26 +323,22 @@ class DashboardController extends Controller
 
             $taxEnd = $taxStart->copy()->endOfMonth();
 
-            $taxTotal = Invoice::where('company_id', $company->id)
+            $taxInvoices = Invoice::query()
+                ->where('company_id', $company->id)
                 ->where('type', 'sales')
                 ->whereIn('doc_kind', ['invoice', 'credit_note', 'debit_note'])
                 ->whereHas('journalEntry', function ($query) {
                     $query->where('status', 'posted');
                 })
                 ->where('status', '!=', 'voided')
-                ->whereBetween('issue_date', [
-                    $taxStart->toDateString(),
-                    $taxEnd->toDateString(),
-                ])
-                ->selectRaw("
-                    SUM(
-                        CASE
-                            WHEN doc_kind = 'credit_note' THEN -tax_total
-                            ELSE tax_total
-                        END
-                    ) as tax_total
-                ")
-                ->value('tax_total') ?? 0;
+                ->whereBetween('issue_date', [$taxStart->toDateString(), $taxEnd->toDateString()])
+                ->get();
+
+            $taxTotal = $taxInvoices->sum(fn (Invoice $invoice) =>
+                $invoice->doc_kind === 'credit_note'
+                    ? -(float) $invoice->tax_total
+                    : (float) $invoice->tax_total
+            );
         }
 
         return view('dashboard', [
@@ -381,24 +378,23 @@ class DashboardController extends Controller
         Carbon $start,
         Carbon $end
     ): float {
-        $amount = DB::table('journal_lines')
-            ->join('journal_entries', 'journal_lines.journal_entry_id', '=', 'journal_entries.id')
-            ->join('accounts', 'journal_lines.account_id', '=', 'accounts.id')
-            ->where('journal_entries.company_id', $companyId)
-            ->where('journal_entries.status', 'posted')
-            ->where('accounts.type', $accountType)
-            ->whereBetween('journal_entries.entry_date', [
-                $start->toDateString(),
-                $end->toDateString(),
-            ])
-            ->selectRaw(
-                $accountType === 'revenue'
-                    ? 'SUM(journal_lines.credit - journal_lines.debit) as total'
-                    : 'SUM(journal_lines.debit - journal_lines.credit) as total'
-            )
-            ->value('total');
+        $lines = JournalLine::query()
+            ->with(['account', 'journalEntry'])
+            ->whereHas('journalEntry', function ($query) use ($companyId, $start, $end) {
+                $query->where('company_id', $companyId)
+                    ->where('status', 'posted')
+                    ->whereBetween('entry_date', [$start->toDateString(), $end->toDateString()]);
+            })
+            ->whereHas('account', function ($query) use ($accountType) {
+                $query->where('type', $accountType);
+            })
+            ->get();
 
-        return (float) ($amount ?? 0);
+        return $lines->sum(function (JournalLine $line) use ($accountType) {
+            return $accountType === 'revenue'
+                ? (float) $line->credit - (float) $line->debit
+                : (float) $line->debit - (float) $line->credit;
+        });
     }
 
     private function percentageChange(float $current, float $previous): string

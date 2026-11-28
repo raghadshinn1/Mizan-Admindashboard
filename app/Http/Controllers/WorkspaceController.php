@@ -11,6 +11,7 @@ use App\Models\FiscalPeriod;
 use App\Models\Invoice;
 use App\Models\InvoiceLine;
 use App\Models\JournalEntry;
+use App\Models\JournalLine;
 use App\Models\Payment;
 use App\Models\TaxRate;
 use App\Models\User;
@@ -37,62 +38,93 @@ class WorkspaceController extends Controller
         $previousEnd = $monthStart->copy()->subDay();
         $yearStart = $today->copy()->startOfYear();
 
-        $ledger = $this->postedLedger($companyId);
-        $totals = function ($start, $end) use ($ledger) {
-            return (clone $ledger)
-                ->whereBetween('journal_entries.entry_date', [$start->toDateString(), $end->toDateString()])
-                ->selectRaw("
-                    SUM(CASE WHEN accounts.type = 'revenue' THEN journal_lines.credit - journal_lines.debit ELSE 0 END) AS income,
-                    SUM(CASE WHEN accounts.type = 'expense' THEN journal_lines.debit - journal_lines.credit ELSE 0 END) AS expenses
-                ")
-                ->first();
+        $ledgerEntries = $this->postedLedger($companyId);
+        $totals = function ($start, $end) use ($ledgerEntries) {
+            $income = 0.0;
+            $expenses = 0.0;
+
+            foreach ($ledgerEntries as $entry) {
+                if ($entry->entry_date->lt($start) || $entry->entry_date->gt($end)) {
+                    continue;
+                }
+
+                foreach ($entry->lines as $line) {
+                    if ($line->account->type === 'revenue') {
+                        $income += (float) $line->credit - (float) $line->debit;
+                    } elseif ($line->account->type === 'expense') {
+                        $expenses += (float) $line->debit - (float) $line->credit;
+                    }
+                }
+            }
+
+            return (object) ['income' => $income, 'expenses' => $expenses];
         };
         $current = $totals($monthStart, $monthEnd);
         $previous = $totals($previousStart, $previousEnd);
-        $income = (float) ($current->income ?? 0);
-        $expenses = (float) ($current->expenses ?? 0);
-        $previousIncome = (float) ($previous->income ?? 0);
-        $previousExpenses = (float) ($previous->expenses ?? 0);
+        $income = (float) $current->income;
+        $expenses = (float) $current->expenses;
+        $previousIncome = (float) $previous->income;
+        $previousExpenses = (float) $previous->expenses;
 
-        $cashBalance = (float) (clone $ledger)
-            ->where('accounts.code', '1000')
-            ->selectRaw('SUM(journal_lines.debit - journal_lines.credit) AS balance')
-            ->value('balance');
+        $cashBalance = 0.0;
+        foreach ($ledgerEntries as $entry) {
+            foreach ($entry->lines as $line) {
+                if ($line->account->code === '1000') {
+                    $cashBalance += (float) $line->debit - (float) $line->credit;
+                }
+            }
+        }
 
-        $monthlyRows = (clone $ledger)
-            ->whereBetween('journal_entries.entry_date', [$yearStart->toDateString(), $today->toDateString()])
-            ->selectRaw("
-                YEAR(journal_entries.entry_date) AS year,
-                MONTH(journal_entries.entry_date) AS month,
-                SUM(CASE WHEN accounts.type = 'revenue' THEN journal_lines.credit - journal_lines.debit ELSE 0 END) AS income,
-                SUM(CASE WHEN accounts.type = 'expense' THEN journal_lines.debit - journal_lines.credit ELSE 0 END) AS expenses
-            ")
-            ->groupByRaw('YEAR(journal_entries.entry_date), MONTH(journal_entries.entry_date)')
-            ->get()
-            ->keyBy('month');
+        $monthlyRows = collect();
+        foreach ($ledgerEntries as $entry) {
+            if ($entry->entry_date->lt($yearStart) || $entry->entry_date->gt($today)) {
+                continue;
+            }
+
+            $month = $entry->entry_date->month;
+            $row = $monthlyRows->get($month, ['income' => 0.0, 'expenses' => 0.0]);
+            foreach ($entry->lines as $line) {
+                if ($line->account->type === 'revenue') {
+                    $row['income'] += (float) $line->credit - (float) $line->debit;
+                } elseif ($line->account->type === 'expense') {
+                    $row['expenses'] += (float) $line->debit - (float) $line->credit;
+                }
+            }
+            $monthlyRows->put($month, $row);
+        }
 
         $months = [];
         $incomeSeries = [];
         $expenseSeries = [];
         for ($month = 1; $month <= 12; $month++) {
-            $row = $monthlyRows->get($month);
-            $monthIncome = (float) ($row->income ?? 0);
-            $monthExpenses = (float) ($row->expenses ?? 0);
+            $row = $monthlyRows->get($month, ['income' => 0.0, 'expenses' => 0.0]);
+            $monthIncome = (float) ($row['income'] ?? 0);
+            $monthExpenses = (float) ($row['expenses'] ?? 0);
             $months[] = [Carbon::create($today->year, $month, 1)->format('M'), $monthIncome];
             $incomeSeries[] = $monthIncome;
             $expenseSeries[] = $monthExpenses;
         }
 
-        $categories = (clone $ledger)
-            ->where('accounts.type', 'expense')
-            ->whereBetween('journal_entries.entry_date', [$monthStart->toDateString(), $today->toDateString()])
-            ->select('accounts.name')
-            ->selectRaw('SUM(journal_lines.debit - journal_lines.credit) AS amount')
-            ->groupBy('accounts.id', 'accounts.name')
-            ->havingRaw('SUM(journal_lines.debit - journal_lines.credit) > 0')
-            ->orderByDesc('amount')
-            ->limit(5)
-            ->get();
+        $categories = collect();
+        foreach ($ledgerEntries as $entry) {
+            if ($entry->entry_date->lt($monthStart) || $entry->entry_date->gt($today)) {
+                continue;
+            }
+
+            foreach ($entry->lines as $line) {
+                if ($line->account->type !== 'expense') {
+                    continue;
+                }
+
+                $item = $categories->get($line->account_id, (object) ['name' => $line->account->name, 'amount' => 0.0]);
+                $item->amount += (float) $line->debit - (float) $line->credit;
+                $categories->put($line->account_id, $item);
+            }
+        }
+        $categories = $categories->filter(fn ($category) => $category->amount > 0)
+            ->sortByDesc('amount')
+            ->take(5)
+            ->values();
         $palette = ['#C2557A', '#8A91A8', '#E7A3B8', '#5F6694', '#4A5080'];
         $cats = $categories->values()->map(fn ($category, $index) => [
             $category->name,
@@ -113,25 +145,30 @@ class WorkspaceController extends Controller
             $stops[] = '#445662 0% 100%';
         }
 
-        $openingCash = (float) (clone $ledger)
-            ->where('accounts.code', '1000')
-            ->where('journal_entries.entry_date', '<', $monthStart->toDateString())
-            ->selectRaw('SUM(journal_lines.debit - journal_lines.credit) AS balance')
-            ->value('balance');
-        $dailyCashRows = (clone $ledger)
-            ->where('accounts.code', '1000')
-            ->whereBetween('journal_entries.entry_date', [$monthStart->toDateString(), $today->toDateString()])
-            ->selectRaw('DATE(journal_entries.entry_date) AS day, SUM(journal_lines.debit - journal_lines.credit) AS net_change')
-            ->groupByRaw('DATE(journal_entries.entry_date)')
-            ->get()
-            ->keyBy('day');
+        $openingCash = 0.0;
+        $dailyCashRows = collect();
+        foreach ($ledgerEntries as $entry) {
+            foreach ($entry->lines as $line) {
+                if ($line->account->code !== '1000') {
+                    continue;
+                }
+
+                $netChange = (float) $line->debit - (float) $line->credit;
+                if ($entry->entry_date->lt($monthStart)) {
+                    $openingCash += $netChange;
+                } elseif ($entry->entry_date->lte($today)) {
+                    $day = $entry->entry_date->toDateString();
+                    $dailyCashRows->put($day, (float) ($dailyCashRows->get($day, 0)) + $netChange);
+                }
+            }
+        }
         $displayStart = $today->copy()->subDays(9)->max($monthStart);
         $flow = [];
         $flowLabels = [];
         $runningCash = $openingCash;
         for ($day = $monthStart->copy(); $day->lte($today); $day->addDay()) {
             $date = $day->toDateString();
-            $runningCash += (float) ($dailyCashRows->get($date)->net_change ?? 0);
+            $runningCash += (float) ($dailyCashRows->get($date, 0));
             if ($day->gte($displayStart)) {
                 $flow[] = $runningCash;
                 $flowLabels[] = $day->format('d M');
@@ -169,10 +206,9 @@ class WorkspaceController extends Controller
             ->whereIn('invoice_id', $openInvoices->pluck('id'))
             ->where('kind', 'payment_in')
             ->where('status', 'posted')
-            ->select('invoice_id')
-            ->selectRaw('SUM(amount) AS paid')
+            ->get()
             ->groupBy('invoice_id')
-            ->pluck('paid', 'invoice_id');
+            ->map(fn ($payments) => $payments->sum('amount'));
         $receivables = 0.0;
         $overdueCount = 0;
         foreach ($openInvoices as $invoice) {
@@ -357,11 +393,11 @@ class WorkspaceController extends Controller
 
     private function postedLedger(int $companyId)
     {
-        return DB::table('journal_lines')
-            ->join('journal_entries', 'journal_lines.journal_entry_id', '=', 'journal_entries.id')
-            ->join('accounts', 'journal_lines.account_id', '=', 'accounts.id')
-            ->where('journal_entries.company_id', $companyId)
-            ->where('journal_entries.status', 'posted');
+        return JournalEntry::query()
+            ->with(['lines.account'])
+            ->where('company_id', $companyId)
+            ->where('status', 'posted')
+            ->get();
     }
 
     public function storeInvoice(
@@ -683,20 +719,18 @@ class WorkspaceController extends Controller
                 ->with('contact:id,name')
                 ->where('company_id', $companyId)
                 ->where('status', 'open')
-                ->whereRaw("
-                    invoices.total > COALESCE((
-                        SELECT SUM(payments.amount)
-                        FROM payments
-                        WHERE payments.invoice_id = invoices.id
-                          AND payments.status = 'posted'
-                          AND payments.kind = CASE
-                              WHEN invoices.type = 'sales' THEN 'payment_in'
-                              ELSE 'payment_out'
-                          END
-                    ), 0)
-                ")
                 ->orderBy('number')
-                ->get(['id', 'number', 'type', 'contact_id', 'total']),
+                ->get(['id', 'number', 'type', 'contact_id', 'total'])
+                ->filter(function (Invoice $invoice) {
+                    $kind = $invoice->type === 'sales' ? 'payment_in' : 'payment_out';
+                    $paid = (float) $invoice->payments()
+                        ->where('kind', $kind)
+                        ->where('status', 'posted')
+                        ->sum('amount');
+
+                    return (float) $invoice->total > $paid;
+                })
+                ->values(),
         ]);
     }
 
@@ -929,38 +963,40 @@ class WorkspaceController extends Controller
 
         $salesTax = (clone $postedInvoices)->where('type', 'sales')->sum('tax_total');
         $purchaseTax = (clone $postedInvoices)->where('type', 'purchase')->sum('tax_total');
-        $ledgerTotals = DB::table('journal_lines')
-            ->join('journal_entries', 'journal_lines.journal_entry_id', '=', 'journal_entries.id')
-            ->join('accounts', 'journal_lines.account_id', '=', 'accounts.id')
-            ->where('journal_entries.company_id', $companyId)
-            ->where('journal_entries.status', 'posted')
-            ->whereBetween('journal_entries.entry_date', [
-                now()->startOfMonth()->toDateString(),
-                now()->endOfMonth()->toDateString(),
-            ])
-            ->selectRaw("
-                SUM(CASE WHEN accounts.type = 'revenue' THEN journal_lines.credit - journal_lines.debit ELSE 0 END) AS revenue,
-                SUM(CASE WHEN accounts.code = '5000' THEN journal_lines.debit - journal_lines.credit ELSE 0 END) AS cost_of_sales,
-                SUM(CASE WHEN accounts.type = 'expense' AND accounts.code <> '5000' THEN journal_lines.debit - journal_lines.credit ELSE 0 END) AS operating_expenses
-            ")
-            ->first();
-        $balanceTotals = DB::table('journal_lines')
-            ->join('journal_entries', 'journal_lines.journal_entry_id', '=', 'journal_entries.id')
-            ->join('accounts', 'journal_lines.account_id', '=', 'accounts.id')
-            ->where('journal_entries.company_id', $companyId)
-            ->where('journal_entries.status', 'posted')
-            ->selectRaw("
-                SUM(CASE WHEN accounts.type = 'asset' THEN journal_lines.debit - journal_lines.credit ELSE 0 END) AS assets,
-                SUM(CASE WHEN accounts.type = 'liability' THEN journal_lines.credit - journal_lines.debit ELSE 0 END) AS liabilities,
-                SUM(CASE WHEN accounts.type = 'equity' THEN journal_lines.credit - journal_lines.debit ELSE 0 END) AS equity,
-                SUM(CASE WHEN accounts.type = 'revenue' THEN journal_lines.credit - journal_lines.debit ELSE 0 END) AS all_revenue,
-                SUM(CASE WHEN accounts.type = 'expense' THEN journal_lines.debit - journal_lines.credit ELSE 0 END) AS all_expenses,
-                SUM(CASE WHEN accounts.code = '1000' THEN journal_lines.debit - journal_lines.credit ELSE 0 END) AS cash,
-                SUM(CASE WHEN accounts.code = '1100' THEN journal_lines.debit - journal_lines.credit ELSE 0 END) AS receivables,
-                SUM(CASE WHEN accounts.code = '2000' THEN journal_lines.credit - journal_lines.debit ELSE 0 END) AS payables,
-                SUM(CASE WHEN accounts.code = '2200' THEN journal_lines.credit - journal_lines.debit ELSE 0 END) AS tax_payable
-            ")
-            ->first();
+        $monthStart = now()->startOfMonth();
+        $monthEnd = now()->endOfMonth();
+        $ledgerLines = JournalLine::query()
+            ->with(['account', 'journalEntry'])
+            ->whereHas('journalEntry', function ($query) use ($companyId, $monthStart, $monthEnd) {
+                $query->where('company_id', $companyId)
+                    ->where('status', 'posted')
+                    ->whereBetween('entry_date', [$monthStart->toDateString(), $monthEnd->toDateString()]);
+            })
+            ->get();
+
+        $ledgerTotals = (object) [
+            'revenue' => $ledgerLines->where('account.type', 'revenue')->sum(fn (JournalLine $line) => (float) $line->credit - (float) $line->debit),
+            'cost_of_sales' => $ledgerLines->filter(fn (JournalLine $line) => $line->account->code === '5000')->sum(fn (JournalLine $line) => (float) $line->debit - (float) $line->credit),
+            'operating_expenses' => $ledgerLines->filter(fn (JournalLine $line) => $line->account->type === 'expense' && $line->account->code !== '5000')->sum(fn (JournalLine $line) => (float) $line->debit - (float) $line->credit),
+        ];
+        $balanceLines = JournalLine::query()
+            ->with(['account', 'journalEntry'])
+            ->whereHas('journalEntry', function ($query) use ($companyId) {
+                $query->where('company_id', $companyId)->where('status', 'posted');
+            })
+            ->get();
+
+        $balanceTotals = (object) [
+            'assets' => $balanceLines->filter(fn (JournalLine $line) => $line->account->type === 'asset')->sum(fn (JournalLine $line) => (float) $line->debit - (float) $line->credit),
+            'liabilities' => $balanceLines->filter(fn (JournalLine $line) => $line->account->type === 'liability')->sum(fn (JournalLine $line) => (float) $line->credit - (float) $line->debit),
+            'equity' => $balanceLines->filter(fn (JournalLine $line) => $line->account->type === 'equity')->sum(fn (JournalLine $line) => (float) $line->credit - (float) $line->debit),
+            'all_revenue' => $balanceLines->filter(fn (JournalLine $line) => $line->account->type === 'revenue')->sum(fn (JournalLine $line) => (float) $line->credit - (float) $line->debit),
+            'all_expenses' => $balanceLines->filter(fn (JournalLine $line) => $line->account->type === 'expense')->sum(fn (JournalLine $line) => (float) $line->debit - (float) $line->credit),
+            'cash' => $balanceLines->filter(fn (JournalLine $line) => $line->account->code === '1000')->sum(fn (JournalLine $line) => (float) $line->debit - (float) $line->credit),
+            'receivables' => $balanceLines->filter(fn (JournalLine $line) => $line->account->code === '1100')->sum(fn (JournalLine $line) => (float) $line->debit - (float) $line->credit),
+            'payables' => $balanceLines->filter(fn (JournalLine $line) => $line->account->code === '2000')->sum(fn (JournalLine $line) => (float) $line->credit - (float) $line->debit),
+            'tax_payable' => $balanceLines->filter(fn (JournalLine $line) => $line->account->code === '2200')->sum(fn (JournalLine $line) => (float) $line->credit - (float) $line->debit),
+        ];
 
         return view('app.reports', [
             'currency' => Company::query()->whereKey($companyId)->value('currency_code') ?? 'JOD',
