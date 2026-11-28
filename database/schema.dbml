@@ -1,0 +1,227 @@
+Project Mizan_Audit {
+  database_type: 'MySQL'
+  Note: 'Mizan - 14 Tables Audit-Grade Accounting Schema'
+}
+
+Table companies {
+  id bigint [pk, increment]
+  name varchar(150) [not null]
+  tax_number varchar(20) [null]
+  currency_code char(3) [not null, default: 'JOD']
+  approval_limit decimal(15,3) [not null, default: 5000.000]
+  receipt_threshold decimal(15,3) [not null, default: 50.000]
+  created_at timestamp [null]
+}
+
+Table users {
+  id bigint [pk, increment]
+  company_id bigint [not null, ref: > companies.id]
+  name varchar(120) [not null]
+  email varchar(190) [unique, not null]
+  password varchar(255) [not null]
+  role enum('admin', 'accountant', 'viewer') [not null, default: 'accountant']
+  is_active boolean [not null, default: true]
+  created_at timestamp [null]
+}
+
+Table accounts {
+  id bigint [pk, increment]
+  company_id bigint [not null, ref: > companies.id]
+  code varchar(10) [not null]
+  name varchar(150) [not null]
+  type enum('asset', 'liability', 'equity', 'revenue', 'expense') [not null]
+  is_postable boolean [not null, default: true]
+  is_active boolean [not null, default: true]
+
+  indexes {
+    (company_id, code) [unique]
+    (company_id, id) [unique]
+  }
+}
+
+Table contacts {
+  id bigint [pk, increment]
+  company_id bigint [not null, ref: > companies.id]
+  type enum('customer', 'supplier', 'both') [not null]
+  name varchar(150) [not null]
+  tax_number varchar(20) [null]
+  phone varchar(30) [null]
+  email varchar(190) [null]
+  is_active boolean [not null, default: true]
+
+  indexes {
+    (company_id, type)
+  }
+}
+
+Table tax_rates {
+  id bigint [pk, increment]
+  company_id bigint [not null, ref: > companies.id]
+  code varchar(10) [not null]
+  name varchar(60) [not null]
+  rate decimal(5,2) [not null]
+
+  indexes {
+    (company_id, code) [unique]
+  }
+}
+
+Table bank_accounts {
+  id bigint [pk, increment]
+  company_id bigint [not null, ref: > companies.id]
+  account_id bigint [not null, unique, ref: > accounts.id]
+  name varchar(100) [not null]
+  iban varchar(34) [null]
+}
+
+Table fiscal_periods {
+  id bigint [pk, increment]
+  company_id bigint [not null, ref: > companies.id]
+  year smallint [not null]
+  month tinyint [not null]
+  status enum('open', 'closed', 'filed') [not null, default: 'open']
+  filed_by bigint [null, ref: > users.id]
+  filed_at datetime [null]
+  reopened_by bigint [null, ref: > users.id]
+  reopened_at datetime [null]
+  reopen_reason varchar(255) [null]
+
+  indexes {
+    (company_id, year, month) [unique]
+  }
+}
+
+Table number_sequences {
+  company_id bigint [ref: > companies.id]
+  seq_key varchar(10)
+  seq_year smallint
+  last_number int [not null, default: 0]
+
+  indexes {
+    (company_id, seq_key, seq_year) [pk]
+  }
+}
+
+Table journal_entries {
+  id bigint [pk, increment]
+  company_id bigint [not null, ref: > companies.id]
+  entry_number varchar(30) [null]
+  entry_date date [not null]
+  memo varchar(255) [not null]
+  source enum('manual', 'invoice', 'payment', 'opening', 'reversal') [not null, default: 'manual']
+  status enum('draft', 'posted') [not null, default: 'draft']
+  reverses_entry_id bigint [unique, null, ref: - journal_entries.id]
+  created_by bigint [not null, ref: > users.id]
+  posted_by bigint [null, ref: > users.id]
+  posted_at datetime [null]
+  created_at timestamp [null]
+
+  indexes {
+    (company_id, entry_number) [unique]
+    (company_id, entry_date, status)
+  }
+}
+
+Table journal_lines {
+  id bigint [pk, increment]
+  journal_entry_id bigint [not null, ref: > journal_entries.id]
+  account_id bigint [not null, ref: > accounts.id]
+  contact_id bigint [null, ref: > contacts.id]
+  description varchar(255) [null]
+  debit decimal(15,3) [not null, default: 0]
+  credit decimal(15,3) [not null, default: 0]
+}
+
+Table invoices {
+  id bigint [pk, increment]
+  company_id bigint [not null, ref: > companies.id]
+  type enum('sales', 'purchase') [not null]
+  doc_kind enum('invoice', 'credit_note', 'debit_note') [not null, default: 'invoice']
+  related_invoice_id bigint [null, ref: > invoices.id]
+  contact_id bigint [not null, ref: > contacts.id]
+  number varchar(40) [null]
+  issue_date date [not null]
+  due_date date [not null]
+  subtotal decimal(15,3) [not null, default: 0]
+  tax_total decimal(15,3) [not null, default: 0]
+  total decimal(15,3) [not null, default: 0]
+  status enum('draft', 'pending', 'open', 'voided') [not null, default: 'draft']
+  journal_entry_id bigint [null, ref: > journal_entries.id]
+  created_by bigint [not null, ref: > users.id]
+  approved_by bigint [null, ref: > users.id]
+  approved_at datetime [null]
+  void_reason varchar(255) [null]
+  void_entry_id bigint [null, ref: > journal_entries.id]
+  voided_by bigint [null, ref: > users.id]
+  voided_at datetime [null]
+  created_at timestamp [null]
+
+  indexes {
+    (company_id, number) [unique]
+    (company_id, type, status, issue_date)
+  }
+}
+
+Table invoice_lines {
+  id bigint [pk, increment]
+  invoice_id bigint [not null, ref: > invoices.id]
+  account_id bigint [not null, ref: > accounts.id]
+  tax_rate_id bigint [not null, ref: > tax_rates.id]
+  tax_rate decimal(5,2) [not null]
+  description varchar(255) [not null]
+  quantity decimal(15,3) [not null]
+  unit_price decimal(15,3) [not null]
+  net_amount decimal(15,3) [note: 'Generated stored']
+  tax_amount decimal(15,3) [note: 'Generated stored']
+  line_total decimal(15,3) [note: 'Generated stored']
+}
+
+Table payments {
+  id bigint [pk, increment]
+  company_id bigint [not null, ref: > companies.id]
+  kind enum('payment_in', 'payment_out', 'expense') [not null]
+  contact_id bigint [null, ref: > contacts.id]
+  invoice_id bigint [null, ref: > invoices.id]
+  account_id bigint [not null, ref: > accounts.id]
+  bank_account_id bigint [null, ref: > bank_accounts.id]
+  journal_entry_id bigint [not null, ref: > journal_entries.id]
+  tx_date date [not null]
+  amount decimal(15,3) [not null]
+  method enum('cash', 'cliq', 'bank_transfer', 'cheque', 'card') [not null]
+  reference varchar(60) [null]
+  receipt_path varchar(255) [null]
+  notes varchar(255) [null]
+  status enum('posted', 'voided') [not null, default: 'posted']
+  created_by bigint [not null, ref: > users.id]
+  approved_by bigint [null, ref: > users.id]
+  void_reason varchar(255) [null]
+  void_entry_id bigint [null, ref: > journal_entries.id]
+  voided_by bigint [null, ref: > users.id]
+  voided_at datetime [null]
+  created_at timestamp [null]
+
+  indexes {
+    (invoice_id, status)
+    (company_id, tx_date)
+  }
+}
+
+Table audit_logs {
+  id bigint [pk, increment]
+  company_id bigint [not null, ref: > companies.id]
+  user_id bigint [null, ref: > users.id]
+  table_name varchar(40) [not null]
+  row_id bigint [not null]
+  action varchar(20) [not null]
+  old_data json [null]
+  new_data json [null]
+  reason varchar(255) [null]
+  created_at datetime [not null]
+  prev_hash char(64) [not null]
+  row_hash char(64) [not null]
+
+  indexes {
+    (table_name, row_id)
+    (company_id, id)
+  }
+}

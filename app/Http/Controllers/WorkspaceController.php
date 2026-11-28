@@ -1,0 +1,1179 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\Account;
+use App\Models\AuditLog;
+use App\Models\BankAccount;
+use App\Models\Company;
+use App\Models\Contact;
+use App\Models\FiscalPeriod;
+use App\Models\Invoice;
+use App\Models\InvoiceLine;
+use App\Models\JournalEntry;
+use App\Models\Payment;
+use App\Models\TaxRate;
+use App\Models\User;
+use App\Services\AccountingService;
+use App\Services\AuditTrailService;
+use Carbon\Carbon;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\Rules\Password;
+use Illuminate\View\View;
+
+class WorkspaceController extends Controller
+{
+    public function dashboard(): View
+    {
+        $companyId = (int) auth()->user()->company_id;
+        $today = now()->startOfDay();
+        $monthStart = $today->copy()->startOfMonth();
+        $monthEnd = $today->copy()->endOfMonth();
+        $previousStart = $monthStart->copy()->subMonth();
+        $previousEnd = $monthStart->copy()->subDay();
+        $yearStart = $today->copy()->startOfYear();
+
+        $ledger = $this->postedLedger($companyId);
+        $totals = function ($start, $end) use ($ledger) {
+            return (clone $ledger)
+                ->whereBetween('journal_entries.entry_date', [$start->toDateString(), $end->toDateString()])
+                ->selectRaw("
+                    SUM(CASE WHEN accounts.type = 'revenue' THEN journal_lines.credit - journal_lines.debit ELSE 0 END) AS income,
+                    SUM(CASE WHEN accounts.type = 'expense' THEN journal_lines.debit - journal_lines.credit ELSE 0 END) AS expenses
+                ")
+                ->first();
+        };
+        $current = $totals($monthStart, $monthEnd);
+        $previous = $totals($previousStart, $previousEnd);
+        $income = (float) ($current->income ?? 0);
+        $expenses = (float) ($current->expenses ?? 0);
+        $previousIncome = (float) ($previous->income ?? 0);
+        $previousExpenses = (float) ($previous->expenses ?? 0);
+
+        $cashBalance = (float) (clone $ledger)
+            ->where('accounts.code', '1000')
+            ->selectRaw('SUM(journal_lines.debit - journal_lines.credit) AS balance')
+            ->value('balance');
+
+        $monthlyRows = (clone $ledger)
+            ->whereBetween('journal_entries.entry_date', [$yearStart->toDateString(), $today->toDateString()])
+            ->selectRaw("
+                YEAR(journal_entries.entry_date) AS year,
+                MONTH(journal_entries.entry_date) AS month,
+                SUM(CASE WHEN accounts.type = 'revenue' THEN journal_lines.credit - journal_lines.debit ELSE 0 END) AS income,
+                SUM(CASE WHEN accounts.type = 'expense' THEN journal_lines.debit - journal_lines.credit ELSE 0 END) AS expenses
+            ")
+            ->groupByRaw('YEAR(journal_entries.entry_date), MONTH(journal_entries.entry_date)')
+            ->get()
+            ->keyBy('month');
+
+        $months = [];
+        $incomeSeries = [];
+        $expenseSeries = [];
+        for ($month = 1; $month <= 12; $month++) {
+            $row = $monthlyRows->get($month);
+            $monthIncome = (float) ($row->income ?? 0);
+            $monthExpenses = (float) ($row->expenses ?? 0);
+            $months[] = [Carbon::create($today->year, $month, 1)->format('M'), $monthIncome];
+            $incomeSeries[] = $monthIncome;
+            $expenseSeries[] = $monthExpenses;
+        }
+
+        $categories = (clone $ledger)
+            ->where('accounts.type', 'expense')
+            ->whereBetween('journal_entries.entry_date', [$monthStart->toDateString(), $today->toDateString()])
+            ->select('accounts.name')
+            ->selectRaw('SUM(journal_lines.debit - journal_lines.credit) AS amount')
+            ->groupBy('accounts.id', 'accounts.name')
+            ->havingRaw('SUM(journal_lines.debit - journal_lines.credit) > 0')
+            ->orderByDesc('amount')
+            ->limit(5)
+            ->get();
+        $palette = ['#C2557A', '#8A91A8', '#E7A3B8', '#5F6694', '#4A5080'];
+        $cats = $categories->values()->map(fn ($category, $index) => [
+            $category->name,
+            (float) $category->amount,
+            $palette[$index % count($palette)],
+        ])->all();
+        $catTotal = array_sum(array_column($cats, 1));
+        $stops = [];
+        $accumulated = 0;
+        if ($catTotal > 0) {
+            foreach ($cats as $category) {
+                $from = round($accumulated / $catTotal * 100, 2);
+                $accumulated += $category[1];
+                $to = round($accumulated / $catTotal * 100, 2);
+                $stops[] = "{$category[2]} {$from}% {$to}%";
+            }
+        } else {
+            $stops[] = '#445662 0% 100%';
+        }
+
+        $openingCash = (float) (clone $ledger)
+            ->where('accounts.code', '1000')
+            ->where('journal_entries.entry_date', '<', $monthStart->toDateString())
+            ->selectRaw('SUM(journal_lines.debit - journal_lines.credit) AS balance')
+            ->value('balance');
+        $dailyCashRows = (clone $ledger)
+            ->where('accounts.code', '1000')
+            ->whereBetween('journal_entries.entry_date', [$monthStart->toDateString(), $today->toDateString()])
+            ->selectRaw('DATE(journal_entries.entry_date) AS day, SUM(journal_lines.debit - journal_lines.credit) AS net_change')
+            ->groupByRaw('DATE(journal_entries.entry_date)')
+            ->get()
+            ->keyBy('day');
+        $displayStart = $today->copy()->subDays(9)->max($monthStart);
+        $flow = [];
+        $flowLabels = [];
+        $runningCash = $openingCash;
+        for ($day = $monthStart->copy(); $day->lte($today); $day->addDay()) {
+            $date = $day->toDateString();
+            $runningCash += (float) ($dailyCashRows->get($date)->net_change ?? 0);
+            if ($day->gte($displayStart)) {
+                $flow[] = $runningCash;
+                $flowLabels[] = $day->format('d M');
+            }
+        }
+        if ($flow === []) {
+            $flow[] = $cashBalance;
+            $flowLabels[] = $today->format('d M');
+        }
+        $flowMin = min($flow);
+        $flowMax = max($flow);
+        $flowPoints = [];
+        foreach ($flow as $index => $value) {
+            $x = count($flow) === 1 ? 150 : round($index / (count($flow) - 1) * 300, 1);
+            $ratio = $flowMax === $flowMin ? 0.5 : ($value - $flowMin) / ($flowMax - $flowMin);
+            $flowPoints[] = $x . ',' . round(140 - $ratio * 120, 1);
+        }
+        $flowLine = 'M' . implode(' L', $flowPoints);
+        $lastTop = round((float) substr(strrchr(end($flowPoints), ','), 1) / 150 * 100, 1);
+        $labelIndexes = array_unique([
+            0,
+            (int) floor((count($flowLabels) - 1) / 4),
+            (int) floor((count($flowLabels) - 1) / 2),
+            (int) floor(3 * (count($flowLabels) - 1) / 4),
+            count($flowLabels) - 1,
+        ]);
+        $displayFlowLabels = array_map(fn ($index) => $flowLabels[$index], $labelIndexes);
+
+        $openInvoices = Invoice::query()
+            ->where('company_id', $companyId)
+            ->where('type', 'sales')
+            ->where('status', 'open')
+            ->get(['id', 'total', 'due_date']);
+        $paidByInvoice = Payment::query()
+            ->whereIn('invoice_id', $openInvoices->pluck('id'))
+            ->where('kind', 'payment_in')
+            ->where('status', 'posted')
+            ->select('invoice_id')
+            ->selectRaw('SUM(amount) AS paid')
+            ->groupBy('invoice_id')
+            ->pluck('paid', 'invoice_id');
+        $receivables = 0.0;
+        $overdueCount = 0;
+        foreach ($openInvoices as $invoice) {
+            $outstanding = max(0, (float) $invoice->total - (float) ($paidByInvoice[$invoice->id] ?? 0));
+            $receivables += $outstanding;
+            if ($outstanding > 0 && $invoice->due_date->lt($today)) {
+                $overdueCount++;
+            }
+        }
+
+        $changeText = static function (float $currentValue, float $previousValue, bool $invert = false): array {
+            if (abs($previousValue) < 0.0005) {
+                return [$currentValue > 0 ? 'New this month' : 'No change vs last month', ''];
+            }
+            $change = round(($currentValue - $previousValue) / abs($previousValue) * 100, 1);
+            $good = $invert ? $change <= 0 : $change >= 0;
+            $arrow = $change >= 0 ? '▲ ' : '▼ ';
+
+            return [$arrow . abs($change) . '% from last month', $good ? 'up' : 'down'];
+        };
+        [$incomeTrend, $incomeClass] = $changeText($income, $previousIncome);
+        [$expenseTrend, $expenseClass] = $changeText($expenses, $previousExpenses, true);
+        $profit = $income - $expenses;
+        $previousProfit = $previousIncome - $previousExpenses;
+        [$profitTrend, $profitClass] = $changeText($profit, $previousProfit);
+        $currency = Company::query()->whereKey($companyId)->value('currency_code') ?? 'JOD';
+
+        $transactions = Payment::query()
+            ->with('contact:id,name')
+            ->where('company_id', $companyId)
+            ->orderByDesc('tx_date')
+            ->orderByDesc('id')
+            ->limit(5)
+            ->get()
+            ->map(function (Payment $payment) use ($currency) {
+                $positive = $payment->kind === 'payment_in';
+
+                return [
+                    $positive ? '💳' : '🏦',
+                    ucfirst(str_replace('_', ' ', $payment->kind)) . ($payment->contact?->name ? ' · ' . $payment->contact->name : ''),
+                    $payment->tx_date->format('d M Y'),
+                    ($positive ? '+' : '−') . $currency . ' ' . number_format((float) $payment->amount, 3),
+                    $payment->status === 'posted' ? 'Completed' : 'Voided',
+                ];
+            })->all();
+        $txClass = ['Completed' => 'up', 'Voided' => 'wr'];
+        $recentIncome = array_slice($incomeSeries, max(0, count($incomeSeries) - 8));
+        $recentExpenses = array_slice($expenseSeries, max(0, count($expenseSeries) - 8));
+        $recentProfit = array_map(fn ($value, $index) => $value - $recentExpenses[$index], $recentIncome, array_keys($recentIncome));
+        $currentPeriod = FiscalPeriod::query()
+            ->where('company_id', $companyId)
+            ->where('year', $today->year)
+            ->where('month', $today->month)
+            ->first();
+
+        return view('app.dashboard', [
+            'currency' => $currency,
+            'kpis' => [
+                ['Cash Balance', $cashBalance, '💼', 'Current posted ledger balance', 'up', array_slice($flow, -8), ''],
+                ['Income This Month', $income, '⬇️', $incomeTrend, $incomeClass, $recentIncome, 'g'],
+                ['Expenses This Month', $expenses, '⬆️', $expenseTrend, $expenseClass, $recentExpenses, ''],
+                ['Net Profit This Month', $profit, '📈', $profitTrend, $profitClass, $recentProfit, 'g'],
+            ],
+            'months' => $months,
+            'revTotal' => array_sum($incomeSeries),
+            'cats' => $cats,
+            'catTotal' => $catTotal,
+            'conic' => implode(',', $stops),
+            'tx' => $transactions,
+            'txClass' => $txClass,
+            'flowLine' => $flowLine,
+            'lastTop' => $lastTop,
+            'flowLabels' => $displayFlowLabels,
+            'cashBalance' => $cashBalance,
+            'receivables' => $receivables,
+            'overdueCount' => $overdueCount,
+            'currentPeriod' => $currentPeriod,
+            'periodLabel' => $today->format('d M Y'),
+            'incomeTrend' => $incomeTrend,
+            'today' => $today,
+        ]);
+    }
+
+    public function contacts(): View
+    {
+        $companyId = auth()->user()->company_id;
+
+        return view('app.contacts', [
+            'contacts' => Contact::query()
+                ->where('company_id', $companyId)
+                ->orderBy('name')
+                ->get(),
+        ]);
+    }
+
+    public function storeContact(Request $request, AuditTrailService $audit): RedirectResponse
+    {
+        $this->requireAccountant();
+        $companyId = (int) auth()->user()->company_id;
+        $data = $request->validate([
+            'type' => ['required', Rule::in(['customer', 'supplier', 'both'])],
+            'name' => ['required', 'string', 'max:150'],
+            'tax_number' => ['nullable', 'string', 'max:20'],
+            'phone' => ['nullable', 'string', 'max:30'],
+            'email' => ['nullable', 'email', 'max:190'],
+        ]);
+
+        DB::transaction(function () use ($data, $companyId, $audit) {
+            $contact = Contact::create($data + [
+                'company_id' => $companyId,
+                'is_active' => true,
+            ]);
+
+            $audit->record($companyId, 'contacts', $contact->id, 'created', null, $contact->only([
+                'type', 'name', 'tax_number', 'phone', 'email',
+            ]));
+        });
+
+        return redirect()->route('contacts')->with('status', 'Contact created.');
+    }
+
+    public function sales(): View
+    {
+        return $this->invoiceList('sales');
+    }
+
+    public function purchases(): View
+    {
+        $view = $this->invoiceList('purchase');
+        $view->with('expenses', Payment::query()
+            ->with('account:id,name')
+            ->where('company_id', auth()->user()->company_id)
+            ->where('kind', 'expense')
+            ->orderByDesc('tx_date')
+            ->orderByDesc('id')
+            ->get())
+            ->with('bankAccounts', BankAccount::query()
+                ->where('company_id', auth()->user()->company_id)
+                ->orderBy('name')
+                ->get(['id', 'name']));
+
+        return $view;
+    }
+
+    private function invoiceList(string $type): View
+    {
+        $companyId = (int) auth()->user()->company_id;
+        $contactType = $type === 'sales' ? 'customer' : 'supplier';
+
+        return view($type === 'sales' ? 'app.sales' : 'app.purchases', [
+            'invoices' => Invoice::query()
+                ->with([
+                    'contact:id,name',
+                    'journalEntry:id,entry_number',
+                    'payments:id,invoice_id,kind,status,amount',
+                ])
+                ->where('company_id', $companyId)
+                ->where('type', $type)
+                ->orderByDesc('issue_date')
+                ->orderByDesc('id')
+                ->get(),
+            'contacts' => Contact::query()
+                ->where('company_id', $companyId)
+                ->whereIn('type', [$contactType, 'both'])
+                ->where('is_active', true)
+                ->orderBy('name')
+                ->get(['id', 'name']),
+            'taxRates' => TaxRate::query()
+                ->where('company_id', $companyId)
+                ->orderBy('rate')
+                ->get(['id', 'code', 'name', 'rate']),
+            'invoiceAccounts' => Account::query()
+                ->where('company_id', $companyId)
+                ->where('type', $type === 'sales' ? 'revenue' : 'expense')
+                ->where('is_active', true)
+                ->where('is_postable', true)
+                ->orderBy('code')
+                ->get(['id', 'code', 'name']),
+            'currency' => Company::query()->whereKey($companyId)->value('currency_code') ?? 'JOD',
+        ]);
+    }
+
+    private function postedLedger(int $companyId)
+    {
+        return DB::table('journal_lines')
+            ->join('journal_entries', 'journal_lines.journal_entry_id', '=', 'journal_entries.id')
+            ->join('accounts', 'journal_lines.account_id', '=', 'accounts.id')
+            ->where('journal_entries.company_id', $companyId)
+            ->where('journal_entries.status', 'posted');
+    }
+
+    public function storeInvoice(
+        Request $request,
+        AccountingService $accounting,
+        AuditTrailService $audit
+    ): RedirectResponse {
+        $this->requireAccountant();
+        $companyId = (int) auth()->user()->company_id;
+        $type = $request->input('type');
+        abort_unless(in_array($type, ['sales', 'purchase'], true), 422);
+        $accountType = $type === 'sales' ? 'revenue' : 'expense';
+
+        $data = $request->validate([
+            'contact_id' => ['required', 'integer'],
+            'issue_date' => ['required', 'date'],
+            'due_date' => ['required', 'date', 'after_or_equal:issue_date'],
+            'lines' => ['required', 'array', 'min:1', 'max:30'],
+            'lines.*.account_id' => [
+                'required',
+                'integer',
+                Rule::exists('accounts', 'id')
+                    ->where('company_id', $companyId)
+                    ->where('type', $accountType)
+                    ->where('is_active', true)
+                    ->where('is_postable', true),
+            ],
+            'lines.*.tax_rate_id' => [
+                'required',
+                'integer',
+                Rule::exists('tax_rates', 'id')->where('company_id', $companyId),
+            ],
+            'lines.*.description' => ['required', 'string', 'max:255'],
+            'lines.*.quantity' => ['required', 'numeric', 'min:0.001', 'max:999999999999.999'],
+            'lines.*.unit_price' => ['required', 'numeric', 'gt:0', 'max:999999999999.999'],
+        ]);
+
+        $contactType = $type === 'sales' ? 'customer' : 'supplier';
+        $contactExists = Contact::query()
+            ->where('company_id', $companyId)
+            ->where('is_active', true)
+            ->whereIn('type', [$contactType, 'both'])
+            ->whereKey($data['contact_id'])
+            ->exists();
+
+        if (! $contactExists) {
+            return back()->withErrors(['contact_id' => 'Choose an active contact of the correct type.'])->withInput();
+        }
+
+        $taxRates = TaxRate::query()->where('company_id', $companyId)->get()->keyBy('id');
+        $invoiceLines = [];
+        foreach ($data['lines'] as $index => $line) {
+            $quantity = round((float) $line['quantity'], 3);
+            $unitPrice = round((float) $line['unit_price'], 3);
+            $taxRateRecord = $taxRates->get($line['tax_rate_id']);
+            if (! $taxRateRecord) {
+                throw \Illuminate\Validation\ValidationException::withMessages([
+                    "lines.{$index}.tax_rate_id" => 'The selected tax rate is no longer available.',
+                ]);
+            }
+            $taxRate = (float) $taxRateRecord->rate;
+            $netAmount = round($quantity * $unitPrice, 3);
+            if ($netAmount <= 0) {
+                return back()->withErrors([
+                    "lines.{$index}.unit_price" => 'Each line must have a positive net amount after rounding.',
+                ])->withInput();
+            }
+            $invoiceLines[] = [
+                'account_id' => (int) $line['account_id'],
+                'tax_rate_id' => (int) $line['tax_rate_id'],
+                'tax_rate' => $taxRate,
+                'description' => $line['description'],
+                'quantity' => $quantity,
+                'unit_price' => $unitPrice,
+                'net_amount' => $netAmount,
+                'tax_amount' => round($quantity * $unitPrice * $taxRate / 100, 3),
+            ];
+        }
+        $subtotal = round(array_sum(array_column($invoiceLines, 'net_amount')), 3);
+        $taxTotal = round(array_sum(array_column($invoiceLines, 'tax_amount')), 3);
+        if ($subtotal > 999999999999.999 || $taxTotal > 999999999999.999) {
+            throw \Illuminate\Validation\ValidationException::withMessages([
+                'lines' => 'The invoice total exceeds the supported amount.',
+            ]);
+        }
+        $total = round($subtotal + $taxTotal, 3);
+        if ($total > 999999999999.999) {
+            throw \Illuminate\Validation\ValidationException::withMessages([
+                'lines' => 'The invoice total exceeds the supported amount.',
+            ]);
+        }
+        $user = $request->user();
+
+        DB::transaction(function () use ($companyId, $type, $data, $accounting, $audit, $invoiceLines, $subtotal, $taxTotal, $total, $user) {
+            $number = $accounting->nextNumber(
+                $companyId,
+                $type === 'sales' ? 'SALE' : 'PURCH',
+                $type === 'sales' ? 'SI' : 'PI',
+                Carbon::parse($data['issue_date'])->year
+            );
+
+            $invoice = Invoice::create([
+                'company_id' => $companyId,
+                'type' => $type,
+                'doc_kind' => 'invoice',
+                'contact_id' => $data['contact_id'],
+                'number' => $number,
+                'issue_date' => $data['issue_date'],
+                'due_date' => $data['due_date'],
+                'subtotal' => $subtotal,
+                'tax_total' => $taxTotal,
+                'total' => $total,
+                'status' => 'draft',
+                'created_by' => $user->id,
+                'created_at' => now(),
+            ]);
+            foreach ($invoiceLines as $line) {
+                InvoiceLine::create([
+                    'invoice_id' => $invoice->id,
+                    'account_id' => $line['account_id'],
+                    'tax_rate_id' => $line['tax_rate_id'],
+                    'tax_rate' => $line['tax_rate'],
+                    'description' => $line['description'],
+                    'quantity' => $line['quantity'],
+                    'unit_price' => $line['unit_price'],
+                ]);
+            }
+
+            $audit->record($companyId, 'invoices', $invoice->id, 'created', null, $invoice->only([
+                'number', 'type', 'contact_id', 'subtotal', 'tax_total', 'total', 'status',
+            ]) + [
+                'lines' => array_map(static fn (array $line) => [
+                    'account_id' => $line['account_id'],
+                    'tax_rate_id' => $line['tax_rate_id'],
+                    'tax_rate' => number_format($line['tax_rate'], 2, '.', ''),
+                    'description' => $line['description'],
+                    'quantity' => number_format($line['quantity'], 3, '.', ''),
+                    'unit_price' => number_format($line['unit_price'], 3, '.', ''),
+                    'net_amount' => number_format($line['net_amount'], 3, '.', ''),
+                    'tax_amount' => number_format($line['tax_amount'], 3, '.', ''),
+                ], $invoiceLines),
+            ]);
+        });
+
+        return redirect()->route($type === 'sales' ? 'sales' : 'purchases')
+            ->with('status', 'Invoice saved as a draft.');
+    }
+
+    public function approveInvoice(
+        Request $request,
+        Invoice $invoice,
+        AccountingService $accounting,
+        AuditTrailService $audit
+    ): RedirectResponse {
+        $this->requireAdmin();
+        $companyId = (int) auth()->user()->company_id;
+        abort_unless((int) $invoice->company_id === $companyId, 404);
+
+        DB::transaction(function () use ($invoice, $request, $companyId, $accounting, $audit) {
+            $lockedInvoice = Invoice::query()
+                ->where('company_id', $companyId)
+                ->lockForUpdate()
+                ->findOrFail($invoice->id);
+
+            if (! in_array($lockedInvoice->status, ['draft', 'pending'], true)) {
+                throw \Illuminate\Validation\ValidationException::withMessages([
+                    'invoice' => 'Only draft or pending invoices can be approved.',
+                ]);
+            }
+
+            if ((int) $lockedInvoice->created_by === (int) $request->user()->id) {
+                throw \Illuminate\Validation\ValidationException::withMessages([
+                    'invoice' => 'The invoice creator cannot approve their own invoice.',
+                ]);
+            }
+
+            $tax = (float) $lockedInvoice->tax_total;
+            $subtotal = (float) $lockedInvoice->subtotal;
+            $total = (float) $lockedInvoice->total;
+            $contactId = (int) $lockedInvoice->contact_id;
+            $invoiceLines = InvoiceLine::query()
+                ->with('account')
+                ->where('invoice_id', $lockedInvoice->id)
+                ->get();
+
+            if ($invoiceLines->isEmpty()) {
+                throw \Illuminate\Validation\ValidationException::withMessages([
+                    'invoice' => 'An invoice without line items cannot be approved.',
+                ]);
+            }
+
+            $expectedAccountType = $lockedInvoice->type === 'sales' ? 'revenue' : 'expense';
+            foreach ($invoiceLines as $invoiceLine) {
+                $lineAccount = $invoiceLine->account;
+                if (
+                    ! $lineAccount
+                    || (int) $lineAccount->company_id !== $companyId
+                    || $lineAccount->type !== $expectedAccountType
+                    || ! $lineAccount->is_active
+                    || ! $lineAccount->is_postable
+                ) {
+                    throw \Illuminate\Validation\ValidationException::withMessages([
+                        'invoice' => 'An invoice line uses an unavailable or incompatible account.',
+                    ]);
+                }
+            }
+
+            $lineSubtotal = round((float) $invoiceLines->sum('net_amount'), 3);
+            $lineTaxTotal = round((float) $invoiceLines->sum('tax_amount'), 3);
+            if (
+                abs($lineSubtotal - $subtotal) > 0.0005
+                || abs($lineTaxTotal - $tax) > 0.0005
+                || abs(round($subtotal + $tax, 3) - $total) > 0.0005
+            ) {
+                throw \Illuminate\Validation\ValidationException::withMessages([
+                    'invoice' => 'Invoice totals do not match its saved line items.',
+                ]);
+            }
+
+            if ($lockedInvoice->type === 'sales') {
+                $lines = [[
+                    'account_id' => $accounting->accountId($companyId, '1100'),
+                    'contact_id' => $contactId,
+                    'description' => 'Accounts receivable',
+                    'debit' => $total,
+                    'credit' => 0,
+                ]];
+                foreach ($invoiceLines as $invoiceLine) {
+                    $lines[] = [
+                        'account_id' => $invoiceLine->account_id,
+                        'contact_id' => $contactId,
+                        'description' => $invoiceLine->description,
+                        'debit' => 0,
+                        'credit' => (float) $invoiceLine->net_amount,
+                    ];
+                }
+                if ($tax > 0) {
+                    $lines[] = [
+                        'account_id' => $accounting->accountId($companyId, '2200'),
+                        'contact_id' => $contactId,
+                        'description' => 'Output tax',
+                        'debit' => 0,
+                        'credit' => $tax,
+                    ];
+                }
+            } else {
+                $lines = [];
+                foreach ($invoiceLines as $invoiceLine) {
+                    $lines[] = [
+                        'account_id' => $invoiceLine->account_id,
+                        'contact_id' => $contactId,
+                        'description' => $invoiceLine->description,
+                        'debit' => (float) $invoiceLine->net_amount,
+                        'credit' => 0,
+                    ];
+                }
+                if ($tax > 0) {
+                    $lines[] = [
+                        'account_id' => $accounting->accountId($companyId, '1300'),
+                        'contact_id' => $contactId,
+                        'description' => 'Input tax',
+                        'debit' => $tax,
+                        'credit' => 0,
+                    ];
+                }
+                $lines[] = [
+                    'account_id' => $accounting->accountId($companyId, '2000'),
+                    'contact_id' => $contactId,
+                    'description' => 'Accounts payable',
+                    'debit' => 0,
+                    'credit' => $total,
+                ];
+            }
+
+            $entry = $accounting->createPostedEntry(
+                $companyId,
+                $request->user(),
+                'Invoice ' . $lockedInvoice->number,
+                $lockedInvoice->issue_date->toDateString(),
+                'invoice',
+                $lines
+            );
+
+            $oldData = $lockedInvoice->only(['status', 'journal_entry_id', 'approved_by']);
+            $lockedInvoice->update([
+                'status' => 'open',
+                'journal_entry_id' => $entry->id,
+                'approved_by' => $request->user()->id,
+                'approved_at' => now(),
+            ]);
+
+            $audit->record($companyId, 'invoices', $lockedInvoice->id, 'approved', $oldData, [
+                'status' => 'open',
+                'journal_entry_id' => $entry->id,
+                'entry_number' => $entry->entry_number,
+            ]);
+        });
+
+        return back()->with('status', 'Invoice approved and posted.');
+    }
+
+    public function payments(): View
+    {
+        $companyId = (int) auth()->user()->company_id;
+
+        return view('app.payments', [
+            'payments' => Payment::query()
+                ->with(['contact:id,name', 'invoice:id,number', 'journalEntry:id,entry_number'])
+                ->where('company_id', $companyId)
+                ->orderByDesc('tx_date')
+                ->orderByDesc('id')
+                ->get(),
+            'bankAccounts' => BankAccount::query()
+                ->where('company_id', $companyId)
+                ->orderBy('name')
+                ->get(['id', 'name']),
+            'currency' => Company::query()->whereKey($companyId)->value('currency_code') ?? 'JOD',
+            'openInvoices' => Invoice::query()
+                ->with('contact:id,name')
+                ->where('company_id', $companyId)
+                ->where('status', 'open')
+                ->whereRaw("
+                    invoices.total > COALESCE((
+                        SELECT SUM(payments.amount)
+                        FROM payments
+                        WHERE payments.invoice_id = invoices.id
+                          AND payments.status = 'posted'
+                          AND payments.kind = CASE
+                              WHEN invoices.type = 'sales' THEN 'payment_in'
+                              ELSE 'payment_out'
+                          END
+                    ), 0)
+                ")
+                ->orderBy('number')
+                ->get(['id', 'number', 'type', 'contact_id', 'total']),
+        ]);
+    }
+
+    public function storePayment(
+        Request $request,
+        AccountingService $accounting,
+        AuditTrailService $audit
+    ): RedirectResponse {
+        $this->requireAccountant();
+        $companyId = (int) auth()->user()->company_id;
+        $data = $request->validate([
+            'kind' => ['required', Rule::in(['payment_in', 'payment_out', 'expense'])],
+            'invoice_id' => ['nullable', 'integer'],
+            'contact_id' => ['nullable', 'integer'],
+            'tx_date' => ['required', 'date'],
+            'amount' => ['required', 'numeric', 'gt:0', 'max:999999999999.999'],
+            'method' => ['required', Rule::in(['cash', 'cliq', 'bank_transfer', 'cheque', 'card'])],
+            'bank_account_id' => [Rule::requiredIf($request->input('method') !== 'cash'), 'nullable', 'integer'],
+            'reference' => ['nullable', 'string', 'max:60'],
+            'notes' => ['nullable', 'string', 'max:255'],
+        ]);
+
+        $kind = $data['kind'];
+        $amount = round((float) $data['amount'], 3);
+
+        DB::transaction(function () use ($companyId, $data, $kind, $amount, $accounting, $audit, $request) {
+            $invoice = null;
+            $contactId = $data['contact_id'] ?? null;
+
+            if ($kind === 'expense') {
+                if (! empty($data['invoice_id'])) {
+                    throw \Illuminate\Validation\ValidationException::withMessages([
+                        'invoice_id' => 'Expenses cannot be linked to an invoice.',
+                    ]);
+                }
+                if ($contactId && ! Contact::query()
+                    ->where('company_id', $companyId)
+                    ->whereKey($contactId)
+                    ->where('is_active', true)
+                    ->whereIn('type', ['supplier', 'both'])
+                    ->exists()) {
+                    throw \Illuminate\Validation\ValidationException::withMessages([
+                        'contact_id' => 'Choose an active supplier belonging to your company.',
+                    ]);
+                }
+            } else {
+                $invoice = Invoice::query()
+                    ->where('company_id', $companyId)
+                    ->whereKey($data['invoice_id'] ?? 0)
+                    ->where('type', $kind === 'payment_in' ? 'sales' : 'purchase')
+                    ->where('status', 'open')
+                    ->lockForUpdate()
+                    ->first();
+
+                if (! $invoice) {
+                    throw \Illuminate\Validation\ValidationException::withMessages([
+                        'invoice_id' => 'Choose an open invoice of the matching type.',
+                    ]);
+                }
+
+                $contactId = $invoice->contact_id;
+                $alreadyPaid = (float) Payment::query()
+                    ->where('invoice_id', $invoice->id)
+                    ->where('kind', $kind)
+                    ->where('status', 'posted')
+                    ->sum('amount');
+
+                if ($amount > (float) $invoice->total - $alreadyPaid + 0.0005) {
+                    throw \Illuminate\Validation\ValidationException::withMessages([
+                        'amount' => 'Payment cannot exceed the remaining invoice balance.',
+                    ]);
+                }
+            }
+
+            if (! empty($data['bank_account_id']) && ! BankAccount::query()
+                ->where('company_id', $companyId)
+                ->whereKey($data['bank_account_id'])
+                ->exists()) {
+                throw \Illuminate\Validation\ValidationException::withMessages([
+                    'bank_account_id' => 'Choose a bank account belonging to your company.',
+                ]);
+            }
+
+            $cashId = $accounting->accountId($companyId, '1000');
+            $counterCode = match ($kind) {
+                'payment_in' => '1100',
+                'payment_out' => '2000',
+                default => '6000',
+            };
+            $counterId = $accounting->accountId($companyId, $counterCode);
+            $lines = $kind === 'payment_in'
+                ? [
+                    ['account_id' => $cashId, 'contact_id' => $contactId, 'debit' => $amount, 'credit' => 0],
+                    ['account_id' => $counterId, 'contact_id' => $contactId, 'debit' => 0, 'credit' => $amount],
+                ]
+                : [
+                    ['account_id' => $counterId, 'contact_id' => $contactId, 'debit' => $amount, 'credit' => 0],
+                    ['account_id' => $cashId, 'contact_id' => $contactId, 'debit' => 0, 'credit' => $amount],
+                ];
+
+            $entry = $accounting->createPostedEntry(
+                $companyId,
+                $request->user(),
+                ucfirst(str_replace('_', ' ', $data['kind'])) . ($invoice ? ' for ' . $invoice->number : ''),
+                $data['tx_date'],
+                'payment',
+                $lines
+            );
+
+            $payment = Payment::create([
+                'company_id' => $companyId,
+                'kind' => $data['kind'],
+                'contact_id' => $contactId,
+                'invoice_id' => $invoice?->id,
+                'account_id' => $counterId,
+                'bank_account_id' => $data['bank_account_id'] ?? null,
+                'journal_entry_id' => $entry->id,
+                'tx_date' => $data['tx_date'],
+                'amount' => $amount,
+                'method' => $data['method'],
+                'reference' => $data['reference'] ?? null,
+                'notes' => $data['notes'] ?? null,
+                'status' => 'posted',
+                'created_by' => $request->user()->id,
+                'created_at' => now(),
+            ]);
+
+            $audit->record($companyId, 'payments', $payment->id, 'created', null, [
+                'kind' => $payment->kind,
+                'invoice_id' => $payment->invoice_id,
+                'amount' => $payment->amount,
+                'journal_entry_id' => $entry->id,
+            ]);
+        });
+
+        return redirect()->route('payments')->with('status', 'Payment recorded and journal entry posted.');
+    }
+
+    public function accounting(): View
+    {
+        $companyId = (int) auth()->user()->company_id;
+
+        return view('app.accounting', [
+            'entries' => JournalEntry::query()
+                ->with('lines')
+                ->where('company_id', $companyId)
+                ->orderByDesc('entry_date')
+                ->orderByDesc('id')
+                ->limit(100)
+                ->get(),
+            'accounts' => Account::query()
+                ->where('company_id', $companyId)
+                ->where('is_active', true)
+                ->orderBy('code')
+                ->get(['id', 'code', 'name', 'type']),
+            'currency' => Company::query()->whereKey($companyId)->value('currency_code') ?? 'JOD',
+        ]);
+    }
+
+    public function storeJournalEntry(
+        Request $request,
+        AccountingService $accounting,
+        AuditTrailService $audit
+    ): RedirectResponse {
+        $this->requireAccountant();
+        $companyId = (int) auth()->user()->company_id;
+        $data = $request->validate([
+            'entry_date' => ['required', 'date'],
+            'memo' => ['required', 'string', 'max:255'],
+            'lines' => ['required', 'array', 'min:2', 'max:20'],
+            'lines.*.account_id' => [
+                'required',
+                'integer',
+                Rule::exists('accounts', 'id')->where('company_id', $companyId)->where('is_active', true),
+            ],
+            'lines.*.debit' => ['required', 'numeric', 'min:0', 'max:999999999999.999'],
+            'lines.*.credit' => ['required', 'numeric', 'min:0', 'max:999999999999.999'],
+            'lines.*.description' => ['nullable', 'string', 'max:255'],
+        ]);
+
+        $lines = [];
+        foreach ($data['lines'] as $line) {
+            $debit = round((float) $line['debit'], 3);
+            $credit = round((float) $line['credit'], 3);
+            if (($debit > 0) === ($credit > 0)) {
+                return back()->withErrors(['lines' => 'Each line must contain either a debit or a credit, not both.'])->withInput();
+            }
+            $lines[] = [
+                'account_id' => (int) $line['account_id'],
+                'debit' => $debit,
+                'credit' => $credit,
+                'description' => $line['description'] ?? null,
+            ];
+        }
+
+        DB::transaction(function () use ($companyId, $data, $lines, $accounting, $audit, $request) {
+            $entry = $accounting->createPostedEntry(
+                $companyId,
+                $request->user(),
+                $data['memo'],
+                $data['entry_date'],
+                'manual',
+                $lines
+            );
+
+            $audit->record($companyId, 'journal_entries', $entry->id, 'created', null, [
+                'entry_number' => $entry->entry_number,
+                'memo' => $entry->memo,
+                'status' => $entry->status,
+                'line_count' => count($lines),
+            ]);
+        });
+
+        return redirect()->route('accounting')->with('status', 'Balanced journal entry posted.');
+    }
+
+    public function reports(): View
+    {
+        $companyId = (int) auth()->user()->company_id;
+        $period = FiscalPeriod::query()
+            ->where('company_id', $companyId)
+            ->where('year', now()->year)
+            ->where('month', now()->month)
+            ->first();
+
+        $postedInvoices = Invoice::query()
+            ->where('company_id', $companyId)
+            ->where('status', 'open')
+            ->whereBetween('issue_date', [now()->startOfMonth()->toDateString(), now()->endOfMonth()->toDateString()]);
+
+        $salesTax = (clone $postedInvoices)->where('type', 'sales')->sum('tax_total');
+        $purchaseTax = (clone $postedInvoices)->where('type', 'purchase')->sum('tax_total');
+        $ledgerTotals = DB::table('journal_lines')
+            ->join('journal_entries', 'journal_lines.journal_entry_id', '=', 'journal_entries.id')
+            ->join('accounts', 'journal_lines.account_id', '=', 'accounts.id')
+            ->where('journal_entries.company_id', $companyId)
+            ->where('journal_entries.status', 'posted')
+            ->whereBetween('journal_entries.entry_date', [
+                now()->startOfMonth()->toDateString(),
+                now()->endOfMonth()->toDateString(),
+            ])
+            ->selectRaw("
+                SUM(CASE WHEN accounts.type = 'revenue' THEN journal_lines.credit - journal_lines.debit ELSE 0 END) AS revenue,
+                SUM(CASE WHEN accounts.code = '5000' THEN journal_lines.debit - journal_lines.credit ELSE 0 END) AS cost_of_sales,
+                SUM(CASE WHEN accounts.type = 'expense' AND accounts.code <> '5000' THEN journal_lines.debit - journal_lines.credit ELSE 0 END) AS operating_expenses
+            ")
+            ->first();
+        $balanceTotals = DB::table('journal_lines')
+            ->join('journal_entries', 'journal_lines.journal_entry_id', '=', 'journal_entries.id')
+            ->join('accounts', 'journal_lines.account_id', '=', 'accounts.id')
+            ->where('journal_entries.company_id', $companyId)
+            ->where('journal_entries.status', 'posted')
+            ->selectRaw("
+                SUM(CASE WHEN accounts.type = 'asset' THEN journal_lines.debit - journal_lines.credit ELSE 0 END) AS assets,
+                SUM(CASE WHEN accounts.type = 'liability' THEN journal_lines.credit - journal_lines.debit ELSE 0 END) AS liabilities,
+                SUM(CASE WHEN accounts.type = 'equity' THEN journal_lines.credit - journal_lines.debit ELSE 0 END) AS equity,
+                SUM(CASE WHEN accounts.type = 'revenue' THEN journal_lines.credit - journal_lines.debit ELSE 0 END) AS all_revenue,
+                SUM(CASE WHEN accounts.type = 'expense' THEN journal_lines.debit - journal_lines.credit ELSE 0 END) AS all_expenses,
+                SUM(CASE WHEN accounts.code = '1000' THEN journal_lines.debit - journal_lines.credit ELSE 0 END) AS cash,
+                SUM(CASE WHEN accounts.code = '1100' THEN journal_lines.debit - journal_lines.credit ELSE 0 END) AS receivables,
+                SUM(CASE WHEN accounts.code = '2000' THEN journal_lines.credit - journal_lines.debit ELSE 0 END) AS payables,
+                SUM(CASE WHEN accounts.code = '2200' THEN journal_lines.credit - journal_lines.debit ELSE 0 END) AS tax_payable
+            ")
+            ->first();
+
+        return view('app.reports', [
+            'currency' => Company::query()->whereKey($companyId)->value('currency_code') ?? 'JOD',
+            'period' => $period,
+            'salesTax' => (float) $salesTax,
+            'purchaseTax' => (float) $purchaseTax,
+            'netTax' => (float) $salesTax - (float) $purchaseTax,
+            'periods' => FiscalPeriod::query()
+                ->where('company_id', $companyId)
+                ->orderByDesc('year')
+                ->orderByDesc('month')
+                ->get(),
+            'revenue' => (float) ($ledgerTotals->revenue ?? 0),
+            'costOfSales' => (float) ($ledgerTotals->cost_of_sales ?? 0),
+            'operatingExpenses' => (float) ($ledgerTotals->operating_expenses ?? 0),
+            'balance' => [
+                'assets' => (float) ($balanceTotals->assets ?? 0),
+                'liabilities' => (float) ($balanceTotals->liabilities ?? 0),
+                'equity' => (float) ($balanceTotals->equity ?? 0)
+                    + (float) ($balanceTotals->all_revenue ?? 0)
+                    - (float) ($balanceTotals->all_expenses ?? 0),
+                'cash' => (float) ($balanceTotals->cash ?? 0),
+                'receivables' => (float) ($balanceTotals->receivables ?? 0),
+                'payables' => (float) ($balanceTotals->payables ?? 0),
+                'tax_payable' => (float) ($balanceTotals->tax_payable ?? 0),
+            ],
+            'invoices' => Invoice::query()
+                ->with('contact:id,name')
+                ->where('company_id', $companyId)
+                ->where('status', 'open')
+                ->orderByDesc('issue_date')
+                ->get(),
+        ]);
+    }
+
+    public function exportReport()
+    {
+        $companyId = (int) auth()->user()->company_id;
+        $invoices = Invoice::query()
+            ->with('contact:id,name')
+            ->where('company_id', $companyId)
+            ->orderBy('issue_date')
+            ->get();
+
+        return response()->streamDownload(function () use ($invoices) {
+            $output = fopen('php://output', 'w');
+            fputcsv($output, ['Number', 'Type', 'Contact', 'Issue date', 'Due date', 'Subtotal', 'Tax', 'Total', 'Status']);
+            foreach ($invoices as $invoice) {
+                fputcsv($output, [
+                    $invoice->number,
+                    $invoice->type,
+                    $invoice->contact?->name,
+                    $invoice->issue_date->toDateString(),
+                    $invoice->due_date->toDateString(),
+                    $invoice->subtotal,
+                    $invoice->tax_total,
+                    $invoice->total,
+                    $invoice->status,
+                ]);
+            }
+            fclose($output);
+        }, 'mizan-invoices.csv', ['Content-Type' => 'text/csv; charset=UTF-8']);
+    }
+
+    public function filePeriod(Request $request, FiscalPeriod $period, AuditTrailService $audit): RedirectResponse
+    {
+        $this->requireAdmin();
+        $companyId = (int) auth()->user()->company_id;
+        abort_unless((int) $period->company_id === $companyId, 404);
+
+        DB::transaction(function () use ($period, $request, $companyId, $audit) {
+            Company::query()->whereKey($companyId)->lockForUpdate()->firstOrFail();
+            $lockedPeriod = FiscalPeriod::query()
+                ->where('company_id', $companyId)
+                ->lockForUpdate()
+                ->findOrFail($period->id);
+            if ($lockedPeriod->status !== 'open') {
+                throw \Illuminate\Validation\ValidationException::withMessages([
+                    'period' => 'Only an open period can be filed.',
+                ]);
+            }
+
+            $oldData = $lockedPeriod->only(['status', 'filed_by', 'filed_at']);
+            $lockedPeriod->update([
+                'status' => 'filed',
+                'filed_by' => $request->user()->id,
+                'filed_at' => now(),
+            ]);
+            $audit->record($companyId, 'fiscal_periods', $lockedPeriod->id, 'filed', $oldData, [
+                'status' => 'filed',
+                'year' => $lockedPeriod->year,
+                'month' => $lockedPeriod->month,
+            ]);
+        });
+
+        return back()->with('status', 'VAT period filed and locked.');
+    }
+
+    public function reopenPeriod(
+        Request $request,
+        FiscalPeriod $period,
+        AuditTrailService $audit
+    ): RedirectResponse {
+        $this->requireAdmin();
+        $companyId = (int) auth()->user()->company_id;
+        abort_unless((int) $period->company_id === $companyId, 404);
+        $data = $request->validate([
+            'reason' => ['required', 'string', 'min:10', 'max:255'],
+        ]);
+
+        DB::transaction(function () use ($period, $request, $companyId, $audit, $data) {
+            Company::query()->whereKey($companyId)->lockForUpdate()->firstOrFail();
+            $lockedPeriod = FiscalPeriod::query()
+                ->where('company_id', $companyId)
+                ->lockForUpdate()
+                ->findOrFail($period->id);
+            if ($lockedPeriod->status !== 'filed') {
+                throw \Illuminate\Validation\ValidationException::withMessages([
+                    'period' => 'Only a filed period can be reopened.',
+                ]);
+            }
+
+            $oldData = $lockedPeriod->only(['status', 'reopened_by', 'reopened_at', 'reopen_reason']);
+            $lockedPeriod->update([
+                'status' => 'open',
+                'reopened_by' => $request->user()->id,
+                'reopened_at' => now(),
+                'reopen_reason' => $data['reason'],
+            ]);
+            $audit->record($companyId, 'fiscal_periods', $lockedPeriod->id, 'reopened', $oldData, [
+                'status' => 'open',
+                'reason' => $data['reason'],
+            ], $data['reason']);
+        });
+
+        return back()->with('status', 'VAT period reopened. The reason is recorded in the audit log.');
+    }
+
+    public function settings(): View
+    {
+        $this->requireAdmin();
+        $companyId = (int) auth()->user()->company_id;
+
+        return view('app.settings', [
+            'company' => Company::findOrFail($companyId),
+            'users' => User::query()->where('company_id', $companyId)->orderBy('name')->get(),
+            'auditLogs' => AuditLog::query()
+                ->with('user:id,name')
+                ->where('company_id', $companyId)
+                ->orderByDesc('id')
+                ->limit(50)
+                ->get(),
+        ]);
+    }
+
+    public function updateCompany(Request $request, AuditTrailService $audit): RedirectResponse
+    {
+        $this->requireAdmin();
+        $company = Company::findOrFail(auth()->user()->company_id);
+        $data = $request->validate([
+            'name' => ['required', 'string', 'max:150'],
+            'tax_number' => ['nullable', 'string', 'max:20'],
+            'approval_limit' => ['required', 'numeric', 'min:0', 'max:999999999999.999'],
+            'receipt_threshold' => ['required', 'numeric', 'min:0', 'max:999999999999.999'],
+        ]);
+
+        DB::transaction(function () use ($company, $data, $audit) {
+            $oldData = $company->only(array_keys($data));
+            $company->update($data);
+            $audit->record($company->id, 'companies', $company->id, 'updated', $oldData, $data);
+        });
+
+        return back()->with('status', 'Company profile updated.');
+    }
+
+    public function inviteUser(Request $request, AuditTrailService $audit): RedirectResponse
+    {
+        $this->requireAdmin();
+        $companyId = (int) auth()->user()->company_id;
+        $data = $request->validate([
+            'name' => ['required', 'string', 'max:120'],
+            'email' => ['required', 'email', 'max:190', 'unique:users,email'],
+            'role' => ['required', Rule::in(['admin', 'accountant', 'viewer'])],
+            'password' => ['required', 'confirmed', Password::min(12)],
+        ]);
+
+        DB::transaction(function () use ($companyId, $data, $audit) {
+            $user = User::create([
+                'company_id' => $companyId,
+                'name' => $data['name'],
+                'email' => $data['email'],
+                'role' => $data['role'],
+                'password' => Hash::make($data['password']),
+                'is_active' => true,
+                'created_at' => now(),
+            ]);
+            $audit->record($companyId, 'users', $user->id, 'created', null, [
+                'name' => $user->name,
+                'email' => $user->email,
+                'role' => $user->role,
+            ]);
+        });
+
+        return back()->with('status', 'User added to this company.');
+    }
+
+    private function requireAdmin(): void
+    {
+        abort_unless(auth()->user()?->role === 'admin', 403, 'Administrator access is required.');
+    }
+
+    private function requireAccountant(): void
+    {
+        abort_unless(in_array(auth()->user()?->role, ['admin', 'accountant'], true), 403, 'Accountant access is required.');
+    }
+}

@@ -1,0 +1,26 @@
+:root {
+    color-scheme: light;
+    --mizan-ink: #445662;
+    --mizan-blue: #8FA4B0;
+    --mizan-accent: #5A4155;
+    --mizan-accent-soft: #B07A9C;
+    --mizan-accent-light: #D3A8C4;
+    --mizan-accent-deep: #7B5A70;
+    --mizan-paper: #EFEAD9;
+    --mizan-paper-soft: #DCE5EA;
+    --mizan-surface: #F8F5EA;
+    --mizan-muted: #5A6872;
+    --mizan-line: #D8D0BA;
+    --mizan-timber: #9D836C;
+    --mizan-night: #1E2830;
+    --mizan-night-surface: #26323B;
+    --mizan-night-line: #445662;
+    --mizan-night-muted: #A9B5BC;
+    --mizan-shadow: 0 12px 40px rgba(68, 86, 98, .12);
+    --mizan-font: "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif;
+}
+
+:focus-visible {
+    outline: 3px solid var(--mizan-accent-soft);
+    outline-offset: 3px;
+}
