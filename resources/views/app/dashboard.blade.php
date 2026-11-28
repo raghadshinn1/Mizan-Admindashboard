@@ -63,31 +63,55 @@
     </div>
 
     <div class="row r2">
-        <div class="dc">
-            <div class="ch"><h3>Revenue Overview</h3><span class="sel">{{ $today->year }} to date</span></div>
-            <p class="mut">Total posted revenue</p>
-            <h2 class="big">{{ $currency }} {{ number_format($revTotal, 3) }}</h2>
-            <p class="mut sm">Year-to-date journal activity</p>
-            <div class="rev">
-                <div class="yax">
-                    <span>{{ number_format($chartMax / 1000, 0) }}K</span>
-                    <span>{{ number_format($chartStep * 2 / 1000, 0) }}K</span>
-                    <span>{{ number_format($chartStep / 1000, 0) }}K</span>
-                    <span>0</span>
-                </div>
-                <div class="plot">
-                    <div class="cols">
-                        @foreach ($months as $index => $month)
-                            @php $height = $chartMax > 0 ? min(100, $month[1] / $chartMax * 100) : 0; @endphp
-                            <div class="col {{ $month[0] === $currentMonthName ? 'act' : '' }}">
-                                @if ($month[1] > 0)
-                                    <div class="tip" style="--h:{{ $height }}%">{{ $month[0] }} {{ $today->year }}<b>{{ $currency }} {{ number_format($month[1], 3) }}</b></div>
-                                @endif
-                                <i style="--h:{{ $height }}%;--i:{{ $index }}"></i>
-                            </div>
-                        @endforeach
+        {{-- From Uiverse.io by themrsami - https://uiverse.io/themrsami/lovely-yak-39
+        MIT License, Copyright (c) themrsami (themrsami) --}}
+        <div class="dc analytics-card" aria-labelledby="analyticsTitle">
+            <div class="analytics-glow" aria-hidden="true"></div>
+            <div class="analytics-content">
+                <div class="analytics-head">
+                    <div class="analytics-title">
+                        <span class="analytics-icon" aria-hidden="true">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 7h8m0 0v8m0-8-8 8-4-4-6 6"/>
+                            </svg>
+                        </span>
+                        <div><h3 id="analyticsTitle">Financial analytics</h3><small>{{ $today->year }} to date</small></div>
                     </div>
-                    <div class="mx">@foreach ($months as $month)<span>{{ $month[0] }}</span>@endforeach</div>
+                    <span class="analytics-live"><i></i>Live</span>
+                </div>
+
+                <div class="analytics-metrics">
+                    <div class="analytics-metric">
+                        <p>Total revenue</p>
+                        <strong>{{ $currency }} {{ number_format($revTotal, 3) }}</strong>
+                        <span>Posted this year</span>
+                    </div>
+                    <div class="analytics-metric">
+                        <p>Open receivables</p>
+                        <strong>{{ $currency }} {{ number_format($receivables, 3) }}</strong>
+                        <span>{{ $overdueCount }} overdue invoices</span>
+                    </div>
+                </div>
+
+                <div class="analytics-chart" role="img" aria-label="Revenue chart for the last seven months">
+                    @foreach (array_slice($months, -7) as $index => $month)
+                        @php $height = $chartMax > 0 ? max(0, min(100, $month[1] / $chartMax * 100)) : 0; @endphp
+                        <div class="analytics-bar" style="--bar-height:{{ $height }}%;--i:{{ $index }}">
+                            <span></span>
+                        </div>
+                    @endforeach
+                </div>
+                <div class="analytics-months">
+                    @foreach (array_slice($months, -7) as $month)<span>{{ $month[0] }}</span>@endforeach
+                </div>
+
+                <div class="analytics-footer">
+                    <span>Last 7 months
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="m7 10 5 5 5-5"/></svg>
+                    </span>
+                    <a class="analytics-button" href="{{ route('reports') }}">View details
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="m9 5 7 7-7 7"/></svg>
+                    </a>
                 </div>
             </div>
         </div>

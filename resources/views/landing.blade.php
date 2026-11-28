@@ -11,9 +11,18 @@
             <a href="#why">Why Mizan</a>
             <a href="#explore">Tools</a>
             <a href="#how">How it works</a>
+            @auth
+                <a href="{{ route('dashboard') }}">Dashboard</a>
+            @else
+                <a href="{{ route('login') }}">Sign in</a>
+            @endauth
         </div>
-        <button class="menu-toggle" id="menuToggle" type="button" aria-controls="navLinks" aria-expanded="false">Menu</button>
-        <a class="btn" href="#start">Try it now</a>
+        <button class="menu-toggle" id="menuToggle" type="button" aria-controls="navLinks" aria-expanded="false" aria-label="Open navigation menu">
+            <span class="menu-toggle-line menu-toggle-line--one" aria-hidden="true"></span>
+            <span class="menu-toggle-line menu-toggle-line--two" aria-hidden="true"></span>
+            <span class="menu-toggle-line menu-toggle-line--three" aria-hidden="true"></span>
+        </button>
+        <a class="btn" href="{{ route('setup') }}">Try it now</a>
     </div>
 </nav>
 
@@ -25,17 +34,57 @@
     @endif
     <div class="hero-overlay"></div>
     <div class="wrap hero-content">
-        <h1 id="h1">Clear books. Ordered entries. Faster decisions.</h1>
-        <p class="sub">Accounting software for small and medium businesses in Jordan: in JOD, with 16% sales tax and smart invoice review.</p>
+        <div class="hero-copy">
+            <span class="hero-kicker"><i></i> Accounting, made clear</span>
+            <h1 id="h1">Clear books. Ordered entries. Faster decisions.</h1>
+            <p class="sub">A calmer way to run your finances. Keep sales, expenses, and Jordanian tax in one clear view.</p>
 
-        <form class="hero-form" method="POST" action="{{ route('subscribe') }}">
-            @csrf
-            <input type="email" name="email" value="{{ old('email') }}" required placeholder="Your email address" aria-label="Email address">
-            <button class="btn" type="submit">Start for free</button>
-        </form>
-        <div class="ok" role="status">
-            @if (session('ok')) {{ session('ok') }} @endif
-            @error('email') <span class="err">{{ $message }}</span> @enderror
+            <form class="hero-form" method="POST" action="{{ route('subscribe') }}">
+                @csrf
+                <input type="email" name="email" value="{{ old('email') }}" required placeholder="Your work email" aria-label="Email address">
+                <button class="btn" type="submit">Request a follow-up</button>
+            </form>
+            <div class="ok" role="status">
+                @if (session('ok')) {{ session('ok') }} @endif
+                @error('email') <span class="err">{{ $message }}</span> @enderror
+            </div>
+            <a class="hero-secondary" href="#showcase">Explore the dashboard <span aria-hidden="true">&rarr;</span></a>
+            <p class="hero-note">Made for Jordanian businesses <span>JOD</span><span>16% sales tax</span></p>
+        </div>
+
+        <div class="hero-visual" aria-hidden="true">
+            <div class="hero-orbit hero-orbit-one"></div>
+            <div class="hero-orbit hero-orbit-two"></div>
+            <div class="hero-product">
+                <div class="hero-product-top">
+                    <span class="hero-product-brand"><i></i>Mizan</span>
+                    <span class="hero-product-period">This month <b></b></span>
+                </div>
+                <div class="hero-product-body">
+                    <aside class="hero-product-side">
+                        <span class="active"><i></i>Overview</span>
+                        <span><i></i>Sales</span>
+                        <span><i></i>Expenses</span>
+                        <span><i></i>Reports</span>
+                    </aside>
+                    <div class="hero-product-main">
+                        <div class="hero-product-heading"><div><small>MONDAY, NOVEMBER 23</small><h2>Good morning</h2></div><b>+</b></div>
+                        <div class="hero-stats">
+                            <div><small>Total revenue</small><strong>JOD 48,250</strong><em>+12.8%</em></div>
+                            <div><small>Unpaid invoices</small><strong>JOD 6,840</strong><em class="quiet">4 awaiting</em></div>
+                        </div>
+                        <div class="hero-chart">
+                            <div class="hero-chart-head"><div><small>Cash flow</small><strong>JOD 32,480</strong></div><span>Last 7 months</span></div>
+                            <div class="hero-chart-grid">
+                                <span style="--bar:42%"></span><span style="--bar:58%"></span><span style="--bar:48%"></span><span style="--bar:72%"></span><span style="--bar:62%"></span><span style="--bar:86%"></span><span style="--bar:100%"></span>
+                            </div>
+                            <div class="hero-chart-labels"><span>May</span><span>Jun</span><span>Jul</span><span>Aug</span><span>Sep</span><span>Oct</span><span>Nov</span></div>
+                        </div>
+                        <div class="hero-invoices"><span>Recent activity</span><b>INV-1048 <small>Paid</small></b><b>INV-1047 <small>Review</small></b></div>
+                    </div>
+                </div>
+            </div>
+            <div class="hero-float"><span class="hero-float-check">&#10003;</span><span><small>Books are balanced</small><b>Everything looks good</b></span></div>
         </div>
     </div>
 </header>
@@ -176,7 +225,7 @@
             <div>
                 <h2>Approve invoices from anywhere</h2>
                 <p>Review pending invoices and approve them from your phone, with every step saved in the audit log.</p>
-                <a class="btn" href="#start">Try it now</a>
+                <a class="btn" href="{{ route('setup') }}">Try it now</a>
             </div>
             <div class="phone" id="ph">
                 <div class="n"></div>
@@ -223,7 +272,7 @@
 <div class="cta" id="start">
     <h2 class="rv">Take control of your company's books today</h2>
     <p class="rv">Start with Mizan: no paperwork, no complexity.</p>
-    <a class="btn light rv" href="#top">Start for free</a>
+    <a class="btn light rv" href="{{ route('setup') }}">Start for free</a>
     <div class="dash">
         <div class="bar"><b></b><b></b><b></b></div>
         <div class="kpis">
