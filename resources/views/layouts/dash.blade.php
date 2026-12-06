@@ -12,15 +12,16 @@
     @stack('head')
 </head>
 <body>
+@include('partials.icon-sprite')
 <div class="shell">
     @include('partials.sidebar')
     <div class="main @yield('theme')">
         <header class="top">
-            <button class="burger" id="burger" aria-label="Open menu" aria-controls="sidebar" aria-expanded="false">☰</button>
+            <button class="burger" id="burger" aria-label="Open menu" aria-controls="sidebar" aria-expanded="false"><svg class="icon" aria-hidden="true"><use href="#icon-menu"></use></svg></button>
             <input class="search" type="search" placeholder="Search invoices, customers, entries…" aria-label="Search">
             <div class="who">
                 <div class="av">{{ strtoupper(substr(auth()->user()->name, 0, 1)) }}</div>
-                <div><b>{{ auth()->user()->name }}</b><small>{{ ucfirst(auth()->user()->role) }}</small></div>
+                <div><b>{{ auth()->user()->name }}</b><small>{{ auth()->user()->role === 'viewer' ? 'Financial Auditor' : ucfirst(auth()->user()->role) }}</small></div>
                 <form method="POST" action="{{ route('logout') }}">
                     @csrf
                     <button class="logout-btn" type="submit">Sign out</button>

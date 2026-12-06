@@ -3,7 +3,6 @@
 @section('title', 'AI Invoice Capture')
 @section('sub', 'Review supplier invoices before they enter your books')
 @section('pageclass', 'aic-page')
-@section('theme', 'dark')
 @section('bare', '1')
 
 @push('head')
@@ -28,9 +27,9 @@
     </section>
 
     <div class="aic-stats">
-        <article><span class="aic-stat-icon">↥</span><div><small>Documents reviewed</small><strong id="statReviewed">0</strong></div></article>
-        <article><span class="aic-stat-icon amber">◷</span><div><small>Waiting for admin</small><strong id="statWaiting">0</strong></div></article>
-        <article><span class="aic-stat-icon green">✓</span><div><small>Posted to journal</small><strong id="statPosted">0</strong></div></article>
+        <article><span class="aic-stat-icon"><svg class="icon" aria-hidden="true"><use href="#icon-file-text"></use></svg></span><div><small>Documents reviewed</small><strong id="statReviewed">0</strong></div></article>
+        <article><span class="aic-stat-icon amber"><svg class="icon" aria-hidden="true"><use href="#icon-clock"></use></svg></span><div><small>Waiting for admin</small><strong id="statWaiting">0</strong></div></article>
+        <article><span class="aic-stat-icon green"><svg class="icon" aria-hidden="true"><use href="#icon-circle-check"></use></svg></span><div><small>Posted to journal</small><strong id="statPosted">0</strong></div></article>
     </div>
 
     <div class="aic-workspace">
@@ -42,7 +41,7 @@
 
             <label class="aic-dropzone" id="dropZone" for="invoiceFile">
                 <input id="invoiceFile" type="file" accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp">
-                <span class="aic-upload-symbol">↑</span>
+                <span class="aic-upload-symbol"><svg class="icon" aria-hidden="true"><use href="#icon-upload"></use></svg></span>
                 <strong>Drop your invoice here</strong>
                 <span>or <u>browse files</u> from your device</span>
                 <small>Maximum file size: 10 MB</small>
@@ -51,20 +50,20 @@
             <div class="aic-file-meta" id="fileMeta" hidden>
                 <span class="aic-file-icon" id="fileIcon">PDF</span>
                 <div><strong id="fileName">invoice.pdf</strong><small id="fileSize">0 KB</small></div>
-                <button type="button" class="aic-icon-btn" id="removeFile" aria-label="Remove file">×</button>
+                <button type="button" class="aic-icon-btn" id="removeFile" aria-label="Remove file"><svg class="icon" aria-hidden="true"><use href="#icon-x"></use></svg></button>
             </div>
 
             <div class="aic-preview-wrap">
                 <div class="aic-preview-head"><b>Document preview</b><span id="previewLabel">No document selected</span></div>
                 <div class="aic-preview" id="previewArea">
-                    <div class="aic-empty-preview"><span>▧</span><b>Your document will appear here</b><small>Upload a PDF or image to preview it before review.</small></div>
+                    <div class="aic-empty-preview"><span><svg class="icon" aria-hidden="true"><use href="#icon-scan"></use></svg></span><b>Your document will appear here</b><small>Upload a PDF or image to preview it before review.</small></div>
                 </div>
             </div>
 
             <div class="aic-ai-note">
-                <span>✦</span><div><b>AI invoice extraction</b><p>The uploaded document is sent to Gemini. Review every extracted value against the original before continuing.</p></div>
+                <span><svg class="icon" aria-hidden="true"><use href="#icon-sparkles"></use></svg></span><div><b>AI invoice extraction</b><p>The uploaded document is sent to Gemini. Review every extracted value against the original before continuing.</p></div>
             </div>
-            <button class="aic-btn aic-btn-primary aic-extract-btn" id="extractBtn" type="button" disabled><span>✦</span> Extract invoice details <span>→</span></button>
+            <button class="aic-btn aic-btn-primary aic-extract-btn" id="extractBtn" type="button" disabled><svg class="icon" aria-hidden="true"><use href="#icon-sparkles"></use></svg> Extract invoice details <svg class="icon" aria-hidden="true"><use href="#icon-chevron-right"></use></svg></button>
             <button class="aic-btn aic-btn-text" id="loadSampleBtn" type="button">Try with a sample invoice instead</button>
         </section>
 
@@ -75,7 +74,7 @@
             </div>
 
             <div class="aic-review-banner" id="reviewBanner">
-                <span>✦</span><div><b>Ready when you are</b><small>Upload a document, then extract its invoice details for review.</small></div>
+                <span><svg class="icon" aria-hidden="true"><use href="#icon-sparkles"></use></svg></span><div><b>Ready when you are</b><small>Upload a document, then extract its invoice details for review.</small></div>
             </div>
 
             <form id="invoiceReviewForm">
@@ -99,7 +98,7 @@
                 <div class="aic-validation" id="validationMessage" hidden></div>
 
                 <label class="aic-check-row"><input type="checkbox" id="verifiedCheck"><span><b>I reviewed the source document and confirm these details are correct.</b><small>Required before submitting this invoice for approval.</small></span></label>
-                <button class="aic-btn aic-btn-primary aic-submit-btn" id="submitInvoice" type="submit" disabled>Confirm details & continue <span>→</span></button>
+                <button class="aic-btn aic-btn-primary aic-submit-btn" id="submitInvoice" type="submit" disabled>Confirm details & continue <svg class="icon" aria-hidden="true"><use href="#icon-chevron-right"></use></svg></button>
             </form>
         </section>
     </div>
@@ -111,11 +110,11 @@
             <p>Invoices above <b>JOD 5,000</b> require an additional approval from the company admin before a journal entry is generated.</p>
         </div>
         <div class="aic-approval-flow">
-            <div><span class="aic-flow-icon">♙</span><b>Accountant</b><small>Reviews & verifies</small></div>
-            <span class="aic-flow-arrow">→</span>
-            <div><span class="aic-flow-icon">♜</span><b>Company admin</b><small>Only when total is over 5,000</small></div>
-            <span class="aic-flow-arrow">→</span>
-            <div><span class="aic-flow-icon done">✓</span><b>Journal entry</b><small>Number generated after approval</small></div>
+            <div><span class="aic-flow-icon"><svg class="icon" aria-hidden="true"><use href="#icon-user"></use></svg></span><b>Accountant</b><small>Reviews & verifies</small></div>
+            <svg class="aic-flow-arrow icon" aria-hidden="true"><use href="#icon-chevron-right"></use></svg>
+            <div><span class="aic-flow-icon"><svg class="icon" aria-hidden="true"><use href="#icon-building"></use></svg></span><b>Company admin</b><small>Only when total is over 5,000</small></div>
+            <svg class="aic-flow-arrow icon" aria-hidden="true"><use href="#icon-chevron-right"></use></svg>
+            <div><span class="aic-flow-icon done"><svg class="icon" aria-hidden="true"><use href="#icon-circle-check"></use></svg></span><b>Journal entry</b><small>Number generated after approval</small></div>
         </div>
         <div class="aic-threshold"><span>Approval threshold</span><strong>JOD 5,000</strong><small>Exactly JOD 5,000 does not trigger admin approval.</small></div>
     </section>
@@ -127,7 +126,7 @@
         </div>
         <div class="aic-role-hint" id="roleHint">You are viewing the accountant workspace. Invoices above JOD 5,000 will wait for admin approval.</div>
         <div class="aic-queue" id="approvalQueue">
-            <div class="aic-queue-empty"><span>▤</span><b>No invoices in the queue yet</b><small>Submit a reviewed invoice to see its approval path here.</small></div>
+            <div class="aic-queue-empty"><span><svg class="icon" aria-hidden="true"><use href="#icon-folder-open"></use></svg></span><b>No invoices in the queue yet</b><small>Submit a reviewed invoice to see its approval path here.</small></div>
         </div>
     </section>
 

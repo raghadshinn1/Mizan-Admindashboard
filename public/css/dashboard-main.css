@@ -1,25 +1,20 @@
-/* Keep the main dashboard full-bleed with the landing page palette */
+/* Keep the main dashboard aligned with the shared workspace surface. */
 .page.bare{padding:0;max-width:none}
-.main.dark{background:linear-gradient(180deg,#c5d3d8 0%,#e8eee8 22%,#cadadc 62%,#e7e5eb 100%)}
-.main.dark .top{background:rgba(220,231,232,.94);border-color:#c9d6d7;color:#445662}
-.main.dark .search{background:#f7faf8;border-color:#c9d6d7;color:#445662}
-.main.dark .search::placeholder{color:#687982}
-.main.dark .burger{background:#f7faf8;border-color:#c9d6d7;color:#445662}
-.main.dark .who small{color:#5A6872}
+.main{background:var(--chalk)}
 
 .dd{
-  --bg:#e9f0ee;
+  --bg:var(--chalk);
   --card:#f7faf8;
   --line:#c9d6d7;
-  --line-hi:#aebdc1;
-  --text:#445662;
-  --mut:#5A6872;
-  --acc:#7B5A70;
-  --acc2:#B07A9C;
-  --acc-deep:#5A4155;
-  --acc-soft:rgba(176,122,156,.14);
-  --acc-glow:rgba(176,122,156,.32);
-  --panel-end:#e6eee8;
+  --line-hi:var(--mizan-blue);
+  --text:var(--plum);
+  --mut:var(--mizan-muted);
+  --acc:var(--wine);
+  --acc2:var(--mizan-accent-soft);
+  --acc-deep:var(--mizan-accent-deep);
+  --acc-soft:rgba(90,65,85,.12);
+  --acc-glow:rgba(90,65,85,.25);
+  --panel-end:var(--dust-soft);
   --up:#39795f;--down:#98505c;--warn:#8d6f38;
   background:transparent;color:var(--text);min-height:calc(100vh - 69px);padding:28px 32px 40px;
 }
@@ -32,9 +27,10 @@
 .hi{color:var(--mut);font-size:14px}
 .dtop h1{font-size:22px}
 .dctl{display:flex;align-items:center;gap:14px}
-.sel{background:transparent;border:1px solid var(--line);color:var(--text);border-radius:10px;padding:8px 14px;font:inherit;font-size:13px;cursor:pointer}
+.sel{background:transparent;border:1px solid var(--line);color:var(--text);border-radius:8px;padding:8px 14px;font:inherit;font-size:13px;cursor:pointer}
 .sel:hover{border-color:var(--mut)}
-.bell{position:relative;background:transparent;border:0;font-size:20px;cursor:pointer;color:var(--text)}
+.bell{position:relative;background:transparent;border:0;cursor:pointer;color:var(--text)}
+.bell>.icon{width:20px;height:20px}
 .bell b{position:absolute;top:-6px;right:-8px;width:18px;height:18px;border-radius:50%;background:var(--acc);color:#fff;font-size:11px;display:grid;place-items:center}
 
 /* grid + cards */
@@ -42,7 +38,7 @@
 .r4{grid-template-columns:repeat(4,1fr)}
 .r2{grid-template-columns:1fr 1fr}
 .r3{grid-template-columns:1fr 1.1fr 1fr}
-.dc{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:20px;min-width:0;transition:border-color .3s,transform .3s}
+.dc{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:20px;min-width:0;box-shadow:0 8px 24px rgba(68,86,98,.08);transition:border-color .3s,transform .3s}
 .dc:hover{border-color:var(--line-hi)}
 .ch{display:flex;justify-content:space-between;align-items:center;margin-bottom:14px}
 .ch h3{font-size:16px}
@@ -128,7 +124,8 @@
 .tx small,.ta small{display:block;color:var(--mut);font-size:12px}
 .tx .ta{text-align:right}
 .tx .ta small.up{color:var(--up)}.tx .ta small.wr{color:var(--warn)}
-.ti{width:40px;height:40px;border-radius:12px;background:var(--acc-soft);display:grid;place-items:center;font-style:normal}
+.ti{width:40px;height:40px;border-radius:9px;background:var(--acc-soft);display:grid;place-items:center;font-style:normal}
+.ic .icon,.ti .icon{width:19px;height:19px}
 
 /* cash flow */
 .cf .yax{height:150px}

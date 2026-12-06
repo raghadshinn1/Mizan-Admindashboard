@@ -8,24 +8,24 @@ class LandingController extends Controller
 {
     public function index()
     {
-        return view('landing', [
+        return view('landing-treasury', [
             'chips' => [
                 '16% sales tax', 'Sequential journal entries', 'Receivables collection', 'Audit log',
                 'Smart invoice review', 'Customer statements', 'Chart of accounts', 'English & Arabic',
             ],
             'features' => [
-                ['⚡', 'Fast performance', 'Create an invoice and its journal entry in seconds.'],
-                ['🔒', 'Built-in controls', 'Segregation of duties, approval limits and period locks.'],
-                ['🧠', 'Smart review', 'Get alerts for duplicate invoices and unusual amounts.'],
-                ['📈', 'Instant reports', 'Income statement and balance sheet in one click.'],
-                ['🌐', 'English & Arabic', 'A full interface in both LTR and RTL.'],
-                ['🧾', 'Tax ready', 'File your 16% sales tax return without manual math.'],
+                ['sparkles', 'Fast performance', 'Create an invoice and its journal entry in seconds.'],
+                ['lock', 'Built-in controls', 'Segregation of duties, approval limits and period locks.'],
+                ['scan', 'Smart review', 'Get alerts for duplicate invoices and unusual amounts.'],
+                ['trend', 'Instant reports', 'Income statement and balance sheet in one click.'],
+                ['users', 'English & Arabic', 'A full interface in both LTR and RTL.'],
+                ['receipt', 'Tax ready', 'File your 16% sales tax return without manual math.'],
             ],
             'tools' => [
-                ['🧾', 'Smart invoice review', 'Catches duplicates and unusual amounts before they reach your books.', '−90%'],
-                ['📊', 'Sales tax return', 'Calculates 16% automatically and locks the period once filed.', '16%'],
-                ['💳', 'Receivables collection', 'Alerts for overdue invoices and partial payments with a clear history.', 'JOD'],
-                ['📚', 'Full audit log', 'Who did what and when, with no way to edit or delete.', '100%'],
+                ['receipt', 'Smart invoice review', 'Catches duplicates and unusual amounts before they reach your books.', '−90%'],
+                ['chart', 'Sales tax return', 'Calculates 16% automatically and locks the period once filed.', '16%'],
+                ['credit-card', 'Receivables collection', 'Alerts for overdue invoices and partial payments with a clear history.', 'JOD'],
+                ['book-open', 'Full audit log', 'Who did what and when, with no way to edit or delete.', '100%'],
             ],
             'tabs' => [
                 ['Invoices', 'Upload an invoice. Mizan reviews it and sends it for approval.', [['INV-0042', 'JOD 1,160'], ['Tax 16%', 'JOD 160']]],

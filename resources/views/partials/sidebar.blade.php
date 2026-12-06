@@ -1,9 +1,19 @@
 @php
+    $role = auth()->user()->role;
+    $transactions = [['sales', 'Sales', 'receipt'], ['purchases', 'Purchases', 'shopping-cart']];
+    if ($role !== 'viewer') {
+        $transactions[] = ['ai-capture', 'AI Invoice Capture', 'sparkles'];
+    }
+    $transactions[] = ['payments', 'Payments & Bank', 'landmark'];
+    $manage = [['contacts', 'Customers & Suppliers', 'users']];
+    if ($role === 'admin') {
+        $manage[] = ['settings', 'Settings', 'settings'];
+    }
     $groups = [
-        'Overview'     => [['dashboard', 'Dashboard', '🏠']],
-        'Transactions' => [['sales', 'Sales', '🧾'], ['purchases', 'Purchases', '🛒'], ['ai-capture', 'AI Invoice Capture', '✦'], ['payments', 'Payments & Bank', '🏦']],
-        'Accounting'   => [['accounting', 'Journal & Accounts', '📒'], ['reports', 'Reports & VAT', '📊']],
-        'Manage'       => [['contacts', 'Customers & Suppliers', '👥'], ['settings', 'Settings', '⚙️']],
+        'Overview'     => [['dashboard', 'Dashboard', 'home']],
+        'Transactions' => $transactions,
+        'Accounting'   => [['accounting', 'Journal & Accounts', 'book-open'], ['reports', 'Reports & VAT', 'chart']],
+        'Manage'       => $manage,
     ];
 @endphp
 <aside id="sidebar">
@@ -13,10 +23,10 @@
             <div class="sec">{{ $name }}</div>
             @foreach ($items as [$route, $label, $icon])
                 <a href="{{ route($route) }}" @class(['on' => request()->routeIs($route)]) @if (request()->routeIs($route)) aria-current="page" @endif>
-                    <span>{{ $icon }}</span>{{ $label }}
+                    <svg class="nav-icon" aria-hidden="true"><use href="#icon-{{ $icon }}"></use></svg>{{ $label }}
                 </a>
             @endforeach
         @endforeach
     </nav>
-    <div class="lock">🔒 Company data is access-controlled and audit logged.</div>
+    <div class="lock"><svg class="icon" aria-hidden="true"><use href="#icon-lock"></use></svg> Company data is access-controlled and audit logged.</div>
 </aside>

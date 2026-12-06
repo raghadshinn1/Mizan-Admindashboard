@@ -135,7 +135,7 @@
         <div class="fgrid">
             @foreach ($features as $i =>$f)
                 <div class="fc rv" style="--d:{{ ($i % 3) * 0.1 }}s">
-                    <div class="ico">{{ $f[0] }}</div>
+                    <div class="ico"><svg class="icon" aria-hidden="true"><use href="#icon-{{ $f[0] }}"></use></svg></div>
                     <h3>{{ $f[1] }}</h3>
                     <p>{{ $f[2] }}</p>
                 </div>
@@ -210,7 +210,7 @@
             <div class="track" id="trk">
                 @foreach ($tools as $t)
                     <div class="hc">
-                        <div><div class="ico">{{ $t[0] }}</div><h3>{{ $t[1] }}</h3><p>{{$t[2] }}</p></div>
+                        <div><div class="ico"><svg class="icon" aria-hidden="true"><use href="#icon-{{ $t[0] }}"></use></svg></div><h3>{{ $t[1] }}</h3><p>{{$t[2] }}</p></div>
                         <div class="big">{{ $t[3] }}</div>
                     </div>
                 @endforeach

@@ -113,7 +113,7 @@ class DashboardController extends Controller
                 'title' => 'Revenue This Month',
                 'value' => $this->formatMoney($currentRevenue, $currency),
                 'change' => $this->percentageChange($currentRevenue, $previousRevenue),
-                'icon' => '↗',
+                'icon' => 'arrow-up-right',
                 'positive' => $currentRevenue >= $previousRevenue,
                 'period' => 'vs last month',
             ],
@@ -121,7 +121,7 @@ class DashboardController extends Controller
                 'title' => 'Expenses This Month',
                 'value' => $this->formatMoney($currentExpenses, $currency),
                 'change' => $this->percentageChange($currentExpenses, $previousExpenses),
-                'icon' => '↘',
+                'icon' => 'arrow-down-left',
                 'positive' => $currentExpenses <= $previousExpenses,
                 'period' => 'vs last month',
             ],
@@ -129,7 +129,7 @@ class DashboardController extends Controller
                 'title' => 'Net Profit',
                 'value' => $this->formatMoney($currentProfit, $currency),
                 'change' => $this->percentageChange($currentProfit, $previousProfit),
-                'icon' => '◈',
+                'icon' => 'wallet',
                 'positive' => $currentProfit >= $previousProfit,
                 'period' => 'vs last month',
             ],
@@ -137,7 +137,7 @@ class DashboardController extends Controller
                 'title' => 'Outstanding',
                 'value' => $this->formatMoney($outstandingAmount, $currency),
                 'change' => $outstandingCount . ' invoices',
-                'icon' => '◷',
+                'icon' => 'clock',
                 'positive' => $outstandingAmount <= 0,
                 'period' => 'Awaiting collection',
             ],
@@ -416,12 +416,12 @@ class DashboardController extends Controller
     private function activityIcon(string $table): string
     {
         return match ($table) {
-            'invoices' => '🧾',
-            'payments' => '💳',
-            'journal_entries' => '📚',
-            'contacts' => '👥',
-            'accounts' => '📊',
-            default => '✦',
+            'invoices' => 'receipt',
+            'payments' => 'credit-card',
+            'journal_entries' => 'book-open',
+            'contacts' => 'users',
+            'accounts' => 'chart',
+            default => 'sparkles',
         };
     }
 }

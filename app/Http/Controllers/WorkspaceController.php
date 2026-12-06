@@ -44,7 +44,8 @@ class WorkspaceController extends Controller
             $expenses = 0.0;
 
             foreach ($ledgerEntries as $entry) {
-                if ($entry->entry_date->lt($start) || $entry->entry_date->gt($end)) {
+                $entryDate = Carbon::parse($entry->entry_date);
+                if ($entryDate->lt($start) || $entryDate->gt($end)) {
                     continue;
                 }
 
@@ -77,11 +78,12 @@ class WorkspaceController extends Controller
 
         $monthlyRows = collect();
         foreach ($ledgerEntries as $entry) {
-            if ($entry->entry_date->lt($yearStart) || $entry->entry_date->gt($today)) {
+            $entryDate = Carbon::parse($entry->entry_date);
+            if ($entryDate->lt($yearStart) || $entryDate->gt($today)) {
                 continue;
             }
 
-            $month = $entry->entry_date->month;
+            $month = $entryDate->month;
             $row = $monthlyRows->get($month, ['income' => 0.0, 'expenses' => 0.0]);
             foreach ($entry->lines as $line) {
                 if ($line->account->type === 'revenue') {
@@ -107,7 +109,8 @@ class WorkspaceController extends Controller
 
         $categories = collect();
         foreach ($ledgerEntries as $entry) {
-            if ($entry->entry_date->lt($monthStart) || $entry->entry_date->gt($today)) {
+            $entryDate = Carbon::parse($entry->entry_date);
+            if ($entryDate->lt($monthStart) || $entryDate->gt($today)) {
                 continue;
             }
 
@@ -154,10 +157,11 @@ class WorkspaceController extends Controller
                 }
 
                 $netChange = (float) $line->debit - (float) $line->credit;
-                if ($entry->entry_date->lt($monthStart)) {
+                $entryDate = Carbon::parse($entry->entry_date);
+                if ($entryDate->lt($monthStart)) {
                     $openingCash += $netChange;
-                } elseif ($entry->entry_date->lte($today)) {
-                    $day = $entry->entry_date->toDateString();
+                } elseif ($entryDate->lte($today)) {
+                    $day = $entryDate->toDateString();
                     $dailyCashRows->put($day, (float) ($dailyCashRows->get($day, 0)) + $netChange);
                 }
             }
@@ -214,7 +218,7 @@ class WorkspaceController extends Controller
         foreach ($openInvoices as $invoice) {
             $outstanding = max(0, (float) $invoice->total - (float) ($paidByInvoice[$invoice->id] ?? 0));
             $receivables += $outstanding;
-            if ($outstanding > 0 && $invoice->due_date->lt($today)) {
+            if ($outstanding > 0 && Carbon::parse($invoice->due_date)->lt($today)) {
                 $overdueCount++;
             }
         }
@@ -247,9 +251,9 @@ class WorkspaceController extends Controller
                 $positive = $payment->kind === 'payment_in';
 
                 return [
-                    $positive ? '💳' : '🏦',
+                    $positive ? 'credit-card' : 'landmark',
                     ucfirst(str_replace('_', ' ', $payment->kind)) . ($payment->contact?->name ? ' · ' . $payment->contact->name : ''),
-                    $payment->tx_date->format('d M Y'),
+                    Carbon::parse($payment->tx_date)->format('d M Y'),
                     ($positive ? '+' : '−') . $currency . ' ' . number_format((float) $payment->amount, 3),
                     $payment->status === 'posted' ? 'Completed' : 'Voided',
                 ];
@@ -267,10 +271,10 @@ class WorkspaceController extends Controller
         return view('app.dashboard', [
             'currency' => $currency,
             'kpis' => [
-                ['Cash Balance', $cashBalance, '💼', 'Current posted ledger balance', 'up', array_slice($flow, -8), ''],
-                ['Income This Month', $income, '⬇️', $incomeTrend, $incomeClass, $recentIncome, 'g'],
-                ['Expenses This Month', $expenses, '⬆️', $expenseTrend, $expenseClass, $recentExpenses, ''],
-                ['Net Profit This Month', $profit, '📈', $profitTrend, $profitClass, $recentProfit, 'g'],
+                ['Cash Balance', $cashBalance, 'wallet', 'Current posted ledger balance', 'up', array_slice($flow, -8), ''],
+                ['Income This Month', $income, 'arrow-down-left', $incomeTrend, $incomeClass, $recentIncome, 'g'],
+                ['Expenses This Month', $expenses, 'arrow-up-right', $expenseTrend, $expenseClass, $recentExpenses, ''],
+                ['Net Profit This Month', $profit, 'trend', $profitTrend, $profitClass, $recentProfit, 'g'],
             ],
             'months' => $months,
             'revTotal' => array_sum($incomeSeries),
@@ -676,7 +680,7 @@ class WorkspaceController extends Controller
                 $companyId,
                 $request->user(),
                 'Invoice ' . $lockedInvoice->number,
-                $lockedInvoice->issue_date->toDateString(),
+                Carbon::parse($lockedInvoice->issue_date)->toDateString(),
                 'invoice',
                 $lines
             );
@@ -721,7 +725,8 @@ class WorkspaceController extends Controller
                 ->where('status', 'open')
                 ->orderBy('number')
                 ->get(['id', 'number', 'type', 'contact_id', 'total'])
-                ->filter(function (Invoice $invoice) {
+                ->filter(function ($invoice) {
+                    /** @var Invoice $invoice */
                     $kind = $invoice->type === 'sales' ? 'payment_in' : 'payment_out';
                     $paid = (float) $invoice->payments()
                         ->where('kind', $kind)
@@ -1049,8 +1054,8 @@ class WorkspaceController extends Controller
                     $invoice->number,
                     $invoice->type,
                     $invoice->contact?->name,
-                    $invoice->issue_date->toDateString(),
-                    $invoice->due_date->toDateString(),
+                    Carbon::parse($invoice->issue_date)->toDateString(),
+                    Carbon::parse($invoice->due_date)->toDateString(),
                     $invoice->subtotal,
                     $invoice->tax_total,
                     $invoice->total,

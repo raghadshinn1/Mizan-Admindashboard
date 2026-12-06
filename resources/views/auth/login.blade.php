@@ -19,15 +19,15 @@
     <div class="auth-overlay" aria-hidden="true"></div>
     <section class="auth-card">
         <a class="auth-brand" href="{{ route('home') }}"><span>m</span>MIZAN</a>
-        <p class="auth-eyebrow">YOUR FINANCIAL WORKSPACE</p>
-        <h1>Welcome back</h1>
-        <p class="auth-intro">Sign in to continue to your company workspace.</p>
+        <p class="auth-eyebrow">{{ ($isAdminLogin ?? false) ? 'ADMIN CONTROL CENTER' : 'YOUR FINANCIAL WORKSPACE' }}</p>
+        <h1>{{ ($isAdminLogin ?? false) ? 'Admin sign in' : 'Welcome back' }}</h1>
+        <p class="auth-intro">{{ ($isAdminLogin ?? false) ? 'This portal is restricted to active company administrators.' : 'Sign in to continue to your company workspace.' }}</p>
 
         @if ($errors->any())
             <div class="auth-errors" role="alert">{{ $errors->first() }}</div>
         @endif
 
-        <form method="POST" action="{{ route('login.store') }}" class="auth-form">
+        <form method="POST" action="{{ ($isAdminLogin ?? false) ? route('admin.login.store') : route('login.store') }}" class="auth-form">
             @csrf
             <label>Email address
                 <span class="auth-input-wrap">
@@ -45,7 +45,7 @@
             <button type="submit">Sign in</button>
         </form>
 
-        @if (! \App\Models\User::query()->exists())
+        @if (! ($hasUsers ?? false))
             <p class="auth-foot">First time here? <a href="{{ route('setup') }}">Set up your admin account</a></p>
         @endif
     </section>

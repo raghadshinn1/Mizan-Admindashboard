@@ -29,7 +29,7 @@
             @csrf
             <label>Name<input name="name" maxlength="120" required></label>
             <label>Email<input type="email" name="email" maxlength="190" required></label>
-            <label>Role<select name="role" required><option value="accountant">Accountant</option><option value="viewer">Viewer</option><option value="admin">Admin</option></select></label>
+            <label>Role<select name="role" required><option value="accountant">Accountant</option><option value="viewer">Financial auditor (view only)</option><option value="admin">Admin</option></select></label>
             <label>Password <small>At least 12 characters</small><input type="password" name="password" minlength="12" required></label>
             <label>Confirm password<input type="password" name="password_confirmation" minlength="12" required></label>
             <div class="full"><button class="btn" type="submit">Add to company</button></div>
@@ -42,12 +42,12 @@
                 <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Status</th></tr></thead>
                 <tbody>
                 @foreach ($users as $user)
-                    <tr><td>{{ $user->name }}</td><td>{{ $user->email }}</td><td>{{ ucfirst($user->role) }}</td><td><span class="badge {{ $user->is_active ? 'ok' : 'bad' }}">{{ $user->is_active ? 'Active' : 'Inactive' }}</span></td></tr>
+                    <tr><td>{{ $user->name }}</td><td>{{ $user->email }}</td><td>{{ $user->role === 'viewer' ? 'Financial auditor (view only)' : ucfirst($user->role) }}</td><td><span class="badge {{ $user->is_active ? 'ok' : 'bad' }}">{{ $user->is_active ? 'Active' : 'Inactive' }}</span></td></tr>
                 @endforeach
                 </tbody>
             </table>
         </div>
-        <p class="note">Only admins can approve records, change company settings, and manage users. Invoice creators cannot approve their own invoices.</p>
+        <p class="note">Accountants can enter invoices, expenses, contacts, payments, and journal entries. Only admins can approve invoices, close or reopen periods, change company settings, or manage users. Financial auditors have read-only access and cannot use invoice capture.</p>
     </x-card>
 </div>
 

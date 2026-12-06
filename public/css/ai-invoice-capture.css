@@ -43,3 +43,32 @@
 @media(max-width:1150px){.aic-workspace{grid-template-columns:1fr 1.15fr}.aic-approval-card{grid-template-columns:1fr 1.4fr}.aic-threshold{grid-column:1/-1;display:flex;align-items:center;gap:12px}.aic-threshold span,.aic-threshold strong,.aic-threshold small{margin:0}}
 @media(max-width:900px){.aic{margin:0;padding:22px 18px 35px}.aic-intro{align-items:flex-start;flex-direction:column}.aic-workspace{grid-template-columns:1fr}.aic-approval-card{grid-template-columns:1fr}.aic-threshold{grid-column:auto}.aic-approval-flow{justify-content:flex-start}}
 @media(max-width:600px){.aic-intro h2{font-size:21px}.aic-intro-side{gap:7px}.aic-intro-side>i{width:10px}.aic-stats{grid-template-columns:1fr}.aic-form-grid{grid-template-columns:1fr}.aic-full{grid-column:auto}.aic-panel{padding:16px}.aic-panel-head{flex-direction:column}.aic-queue-heading{align-items:flex-start;flex-direction:column}.aic-queue-item{grid-template-columns:1fr auto}.aic-queue-actions{grid-column:1/-1;justify-content:flex-start}.aic-approval-flow{gap:7px}.aic-approval-flow small{max-width:82px}.aic-threshold{display:block}.aic-threshold span,.aic-threshold strong,.aic-threshold small{margin:3px 0}}
+
+/* Keep the invoice workflow on the shared workspace palette and component scale. */
+.page.aic-page{background:var(--chalk);color:var(--plum)}
+.aic{--ai-bg:var(--chalk);--ai-card:#f7faf8;--ai-line:#c9d6d7;--ai-muted:var(--mizan-muted);--ai-text:var(--plum);--ai-accent:var(--wine);--ai-accent-dark:var(--wine);--ai-green:#39795f;--ai-amber:#8d6f38;background:var(--chalk)}
+.aic-intro,.aic-approval-card{border-radius:12px;background:linear-gradient(120deg,#f7faf8,var(--dust-soft))}
+.aic-panel,.aic-stats article,.aic-queue-empty,.aic-queue-item{border-radius:12px;box-shadow:0 8px 24px rgba(68,86,98,.08)}
+.aic-dropzone,.aic-preview,.aic-field input,.aic-field select,.aic-field textarea,.aic-input-money{background:#fff;color:var(--plum)}
+.aic-dropzone{border-color:var(--mizan-blue)}
+.aic-preview{background:#e8eee8}
+.aic-field input::placeholder,.aic-field textarea::placeholder{color:#7b8990}
+.aic-field select option{background:#fff;color:var(--plum)}
+.aic-ai-note,.aic-review-banner,.aic-role-hint{background:rgba(143,164,176,.12);border-color:rgba(143,164,176,.32)}
+.aic-total-box{background:rgba(90,65,85,.06);border-color:rgba(90,65,85,.2)}
+.aic-btn-primary{color:#fff}
+.aic-btn-primary:not(:disabled):hover{background:var(--mizan-accent-deep)}
+.aic-icon-btn{display:grid;place-items:center;width:34px;height:34px;border:1px solid var(--ai-line);border-radius:8px}
+.aic-icon-btn:hover{background:var(--dust-soft);color:var(--plum)}
+.aic-extract-btn>.icon:last-child{margin-left:auto}
+.aic-flow-arrow{width:18px;height:18px;flex:none}
+.aic-empty-preview .icon,.aic-queue-empty .icon{width:28px;height:28px}
+.aic-upload-symbol .icon{width:21px;height:21px}
+.aic-review-banner>span .icon,.aic-ai-note>span .icon{width:18px;height:18px}
+.aic-stat-icon .icon,.aic-flow-icon .icon{width:19px;height:19px}
+.aic-icon-btn .icon{width:17px;height:17px}
+.aic-intro h2{letter-spacing:0}
+.aic-btn,.aic-mini-btn,.aic-confidence,.aic-role-switch select{border-radius:8px}
+.is-spinning{animation:icon-spin .8s linear infinite}
+@keyframes icon-spin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.is-spinning{animation:none}}

@@ -39,7 +39,7 @@
     showToast.timer = setTimeout(() => toast.classList.remove('show'), 3200);
   }
   function setBanner(title, detail) {
-    $('#reviewBanner').innerHTML = `<span>✦</span><div><b>${escapeHtml(title)}</b><small>${escapeHtml(detail)}</small></div>`;
+    $('#reviewBanner').innerHTML = `<span><svg class="icon" aria-hidden="true"><use href="#icon-sparkles"></use></svg></span><div><b>${escapeHtml(title)}</b><small>${escapeHtml(detail)}</small></div>`;
   }
   function updateTotal() {
     const total = Math.max(0, Number(subtotal.value || 0)) + Math.max(0, Number(taxAmount.value || 0));
@@ -71,7 +71,7 @@
     fileInput.value = '';
     $('#fileMeta').hidden = true;
     $('#previewLabel').textContent = 'No document selected';
-    $('#previewArea').innerHTML = '<div class="aic-empty-preview"><span>▧</span><b>Your document will appear here</b><small>Upload a PDF or image to preview it before review.</small></div>';
+    $('#previewArea').innerHTML = '<div class="aic-empty-preview"><span><svg class="icon" aria-hidden="true"><use href="#icon-scan"></use></svg></span><b>Your document will appear here</b><small>Upload a PDF or image to preview it before review.</small></div>';
     extractBtn.disabled = true;
   }
   function useFile(file) {
@@ -187,7 +187,7 @@
     if (!state.file) return;
     extractBtn.disabled = true;
     const originalHtml = extractBtn.innerHTML;
-    extractBtn.innerHTML = '<span>◌</span> Reading document…';
+    extractBtn.innerHTML = '<svg class="icon is-spinning" aria-hidden="true"><use href="#icon-loader"></use></svg> Reading document…';
 
     try {
       const payload = new FormData();
@@ -243,7 +243,7 @@
       ? 'Company admin view: review invoices above JOD 5,000 and approve or reject them.'
       : 'Accountant view: invoices above JOD 5,000 wait for the company admin. Lower-value invoices are posted after accountant confirmation.';
     if (!state.items.length) {
-      queue.innerHTML = '<div class="aic-queue-empty"><span>▤</span><b>No invoices in the queue yet</b><small>Submit a reviewed invoice to see its approval path here.</small></div>';
+      queue.innerHTML = '<div class="aic-queue-empty"><span><svg class="icon" aria-hidden="true"><use href="#icon-folder-open"></use></svg></span><b>No invoices in the queue yet</b><small>Submit a reviewed invoice to see its approval path here.</small></div>';
       return;
     }
     queue.innerHTML = state.items.slice().reverse().map(item => {

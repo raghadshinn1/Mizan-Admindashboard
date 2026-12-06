@@ -13,6 +13,8 @@ Route::post('/subscribe', [LandingController::class, 'subscribe'])->name('subscr
 Route::middleware('guest')->group(function () {
     Route::get('/login', [AuthController::class, 'create'])->name('login');
     Route::post('/login', [AuthController::class, 'store'])->middleware('throttle:5,1')->name('login.store');
+    Route::get('/admin', [AuthController::class, 'createAdmin'])->name('admin.login');
+    Route::post('/admin/login', [AuthController::class, 'storeAdmin'])->middleware('throttle:5,1')->name('admin.login.store');
     Route::get('/setup', [SetupController::class, 'create'])->name('setup');
     Route::post('/setup', [SetupController::class, 'store'])->name('setup.store');
 });
@@ -20,6 +22,9 @@ Route::middleware('guest')->group(function () {
 Route::post('/logout', [AuthController::class, 'destroy'])
     ->middleware('auth')
     ->name('logout');
+
+Route::middleware(['auth', 'admin.role'])->get('/admin/dashboard', [WorkspaceController::class, 'dashboard'])
+    ->name('admin.dashboard');
 
 Route::get('/dashboard', function () {
     return redirect()->route('dashboard');
@@ -29,7 +34,9 @@ Route::middleware('auth')->prefix('app')->group(function () {
     Route::get('dashboard', [WorkspaceController::class, 'dashboard'])->name('dashboard');
     Route::get('sales', [WorkspaceController::class, 'sales'])->name('sales');
     Route::get('purchases', [WorkspaceController::class, 'purchases'])->name('purchases');
-    Route::view('ai-invoice-capture', 'app.ai-invoice-capture')->name('ai-capture');
+    Route::view('ai-invoice-capture', 'app.ai-invoice-capture')
+        ->middleware('accountant.role')
+        ->name('ai-capture');
     Route::get('payments', [WorkspaceController::class, 'payments'])->name('payments');
     Route::get('accounting', [WorkspaceController::class, 'accounting'])->name('accounting');
     Route::get('reports', [WorkspaceController::class, 'reports'])->name('reports');
@@ -47,5 +54,6 @@ Route::middleware('auth')->prefix('app')->group(function () {
     Route::put('company', [WorkspaceController::class, 'updateCompany'])->name('company.update');
     Route::post('users', [WorkspaceController::class, 'inviteUser'])->name('users.store');
     Route::post('/ai-invoice-capture/extract', [InvoiceExtractionController::class, 'extract'])
+        ->middleware('accountant.role')
         ->name('ai-invoice-capture.extract');
 });

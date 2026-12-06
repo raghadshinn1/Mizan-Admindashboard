@@ -1,7 +1,6 @@
 @extends('layouts.dash')
 
 @section('title', 'Dashboard')
-@section('theme', 'dark')
 @section('pageclass', 'bare')
 @section('bare', '1')
 
@@ -40,13 +39,13 @@
 <div class="dd">
     <div class="dtop">
         <div>
-            <p class="hi">Welcome, {{ auth()->user()->name }} 👋</p>
+            <p class="hi">Welcome, {{ auth()->user()->name }}</p>
             <h1>Here's what's happening with your business today.</h1>
         </div>
         <div class="dctl">
-            <span class="sel">📅 {{ $periodLabel }}</span>
+            <span class="sel"><svg class="icon" aria-hidden="true"><use href="#icon-calendar"></use></svg>{{ $periodLabel }}</span>
             <a class="bell" href="{{ route('sales') }}" aria-label="{{ $overdueCount }} overdue invoices">
-                🔔@if ($overdueCount > 0)<b>{{ $overdueCount }}</b>@endif
+                <svg class="icon" aria-hidden="true"><use href="#icon-bell"></use></svg>@if ($overdueCount > 0)<b>{{ $overdueCount }}</b>@endif
             </a>
         </div>
     </div>
@@ -54,7 +53,7 @@
     <div class="row r4">
         @foreach ($kpis as $k)
             <div class="dc kp">
-                <div class="kh"><span>{{ $k[0] }}</span><i class="ic">{{ $k[2] }}</i></div>
+                <div class="kh"><span>{{ $k[0] }}</span><i class="ic"><svg class="icon" aria-hidden="true"><use href="#icon-{{ $k[2] }}"></use></svg></i></div>
                 <h2>{{ $currency }} <span>{{ number_format((float) $k[1], 3) }}</span></h2>
                 <p class="{{ $k[4] }}">{{ $k[3] }}</p>
                 {!! $spark($k[5], $k[6]) !!}
@@ -145,7 +144,7 @@
             <ul class="tx">
                 @forelse ($tx as $transaction)
                     <li>
-                        <i class="ti">{{ $transaction[0] }}</i>
+                        <i class="ti"><svg class="icon" aria-hidden="true"><use href="#icon-{{ $transaction[0] }}"></use></svg></i>
                         <div><b>{{ $transaction[1] }}</b><small>{{ $transaction[2] }}</small></div>
                         <div class="ta">
                             <b class="{{ str_starts_with($transaction[3], '+') ? 'up' : 'down' }}">{{ $transaction[3] }}</b>
@@ -178,15 +177,15 @@
         <div class="dc">
             <div class="ch"><h3>At a glance</h3><a class="va" href="{{ route('reports') }}">Reports</a></div>
             <div class="goal">
-                <i class="ti">🧾</i>
+                <i class="ti"><svg class="icon" aria-hidden="true"><use href="#icon-receipt"></use></svg></i>
                 <div class="gb"><div class="gt"><span>Open receivables</span><b>{{ $currency }} {{ number_format($receivables, 3) }}</b></div></div>
             </div>
             <div class="goal">
-                <i class="ti">⏰</i>
+                <i class="ti"><svg class="icon" aria-hidden="true"><use href="#icon-clock"></use></svg></i>
                 <div class="gb"><div class="gt"><span>Overdue invoices</span><b>{{ $overdueCount }}</b></div></div>
             </div>
             <div class="goal">
-                <i class="ti">📅</i>
+                <i class="ti"><svg class="icon" aria-hidden="true"><use href="#icon-calendar"></use></svg></i>
                 <div class="gb"><div class="gt"><span>Current fiscal period</span><b>{{ $periodStatus }}</b></div></div>
             </div>
         </div>
@@ -194,7 +193,7 @@
 
     <div class="dc insight">
         <div>
-            <h3>✨ Financial Overview</h3>
+            <h3>Financial Overview</h3>
             <p>{{ $insight }}</p>
         </div>
         <div class="deco" aria-hidden="true"><i style="--b:30%"></i><i style="--b:46%"></i><i style="--b:62%"></i><i style="--b:78%"></i><i style="--b:94%"></i><em>↗</em></div>
