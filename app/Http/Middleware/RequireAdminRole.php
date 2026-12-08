@@ -10,7 +10,7 @@ class RequireAdminRole
 {
     public function handle(Request $request, Closure $next): Response
     {
-        abort_unless(auth()->check() && auth()->user()->role === 'admin', 403);
+        abort_unless(auth()->check() && auth()->user()->role === 'admin' && auth()->user()->company_id !== null, 403);
 
         return $next($request);
     }
