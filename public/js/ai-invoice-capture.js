@@ -4,10 +4,9 @@
   const app = $('#aiCaptureApp');
   if (!app) return;
 
-  const STORAGE_KEY = 'mizan:ai-capture-demo:v1';
-  const THRESHOLD = 5000;
+  const approvalLimit = Number(app.dataset.approvalLimit || 5000);
   const fields = ['supplier','invoiceNo','invoiceDate','dueDate','currency','taxRate','subtotal','taxAmount','description'];
-  const state = { file: null, previewUrl: null, extracted: false, items: loadItems() };
+  const state = { file: null, previewUrl: null, extracted: false, currencyMismatch: false };
   const fileInput = $('#invoiceFile');
   const dropZone = $('#dropZone');
   const form = $('#invoiceReviewForm');
@@ -17,14 +16,11 @@
   const taxAmount = $('#taxAmount');
   const subtotal = $('#subtotal');
   const taxRate = $('#taxRate');
+  const supplierContact = $('#supplierContactId');
+  const expenseAccount = $('#expenseAccountId');
   const extractUrl = app.dataset.extractUrl || '/ai-invoice-capture/extract';
   const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
 
-  function loadItems() {
-    try { const value = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]'); return Array.isArray(value) ? value : []; }
-    catch (_) { return []; }
-  }
-  function persist() { localStorage.setItem(STORAGE_KEY, JSON.stringify(state.items)); }
   function escapeHtml(value) {
     return String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
   }
@@ -49,9 +45,9 @@
     $('#subtotalCurrency').textContent = currency;
     $('#taxCurrency').textContent = currency;
     const message = $('#validationMessage');
-    if (total > THRESHOLD) {
+    if (total > approvalLimit) {
       message.hidden = false;
-      message.textContent = `Admin approval required · This invoice is above JOD 5,000 (${money(total, currency)}). It will be sent to the company admin after your review.`;
+      message.textContent = `Company admin approval required · This invoice is above ${money(approvalLimit, currency)} (${money(total, currency)}).`;
     } else {
       message.hidden = true;
       message.textContent = '';
@@ -60,14 +56,21 @@
     return total;
   }
   function updateSubmitState() {
-    const filled = ['supplier','invoiceNo','invoiceDate','dueDate','subtotal'].every(id => String($('#'+id).value).trim() !== '');
+    const filled = ['supplier','invoiceNo','invoiceDate','dueDate','subtotal'].every(id => String($('#'+id).value).trim() !== '')
+      && supplierContact.value !== ''
+      && expenseAccount.value !== ''
+      && taxRate.value !== '';
     const datesOk = !$('#invoiceDate').value || !$('#dueDate').value || $('#dueDate').value >= $('#invoiceDate').value;
-    submitBtn.disabled = !(filled && datesOk && Number(subtotal.value) >= 0 && verifiedCheck.checked);
+    submitBtn.disabled = !(filled && datesOk && Number(subtotal.value) >= 0 && verifiedCheck.checked && !state.currencyMismatch);
+  }
+  function selectedTaxRate() {
+    return Number(taxRate.selectedOptions[0]?.dataset.rate || 0);
   }
   function clearPreview() {
     if (state.previewUrl) URL.revokeObjectURL(state.previewUrl);
     state.previewUrl = null;
     state.file = null;
+    state.currencyMismatch = false;
     fileInput.value = '';
     $('#fileMeta').hidden = true;
     $('#previewLabel').textContent = 'No document selected';
@@ -78,8 +81,8 @@
     if (!file) return;
     const allowed = ['application/pdf','image/jpeg','image/png','image/webp'];
     const extensionOk = /\.(pdf|jpe?g|png|webp)$/i.test(file.name);
-    if ((!allowed.includes(file.type) && !extensionOk) || file.size > 10 * 1024 * 1024) {
-      showToast(file.size > 10 * 1024 * 1024 ? 'File is larger than 10 MB.' : 'Please choose a PDF, JPG, PNG or WEBP file.');
+    if ((!allowed.includes(file.type) && !extensionOk) || file.size > 5 * 1024 * 1024) {
+      showToast(file.size > 5 * 1024 * 1024 ? 'File is larger than 5 MB.' : 'Please choose a PDF, JPG, PNG or WEBP file.');
       fileInput.value = '';
       return;
     }
@@ -117,12 +120,15 @@
   dropZone.addEventListener('drop', event => useFile(event.dataTransfer.files[0]));
 
   function applyExtractedData(data) {
+    const documentCurrency = String(data.currency || '').toUpperCase();
+    const companyCurrency = $('#currency').value;
+    state.currencyMismatch = Boolean(documentCurrency && documentCurrency !== companyCurrency);
     const map = {
       supplier: data.vendor_name ?? data.customer_name ?? '',
       invoiceNo: data.invoice_number ?? '',
       invoiceDate: data.invoice_date ?? '',
       dueDate: data.due_date ?? '',
-      currency: data.currency || $('#currency').value || 'JOD',
+      currency: companyCurrency,
       subtotal: data.subtotal !== null && data.subtotal !== undefined ? Number(data.subtotal).toFixed(3) : '',
       taxAmount: data.tax_amount !== null && data.tax_amount !== undefined ? Number(data.tax_amount).toFixed(3) : '',
       description: Array.isArray(data.lines) && data.lines.length
@@ -137,10 +143,15 @@
       }
     });
 
+    const supplierName = String(map.supplier).trim().toLocaleLowerCase();
+    const matchingSupplier = Array.from(supplierContact.options).find(option => option.textContent.trim().toLocaleLowerCase() === supplierName);
+    supplierContact.value = matchingSupplier?.value || '';
+
     if (map.subtotal && map.taxAmount && Number(map.subtotal) > 0) {
       const computedRate = (Number(map.taxAmount) / Number(map.subtotal)) * 100;
       if (Number.isFinite(computedRate)) {
-        taxRate.value = computedRate.toFixed(1).replace(/\.0$/, '');
+        const matchingRate = Array.from(taxRate.options).find(option => Math.abs(Number(option.dataset.rate) - computedRate) < 0.02);
+        if (matchingRate) taxRate.value = matchingRate.value;
       }
     }
 
@@ -149,7 +160,9 @@
     $('#confidenceBadge').textContent = `AI confidence · ${confidencePct}%`;
     $('#confidenceBadge').classList.add('ready');
 
-    if (data.needs_review) {
+    if (state.currencyMismatch) {
+      setBanner('Currency mismatch', `This company records invoices in ${companyCurrency}. This document shows ${documentCurrency}; conversion is not supported.`);
+    } else if (data.needs_review) {
       setBanner('Review required', 'Some totals or confidence values need manual verification before saving.');
     } else {
       setBanner('Extraction completed', 'Fields populated from document. Review every value before confirming.');
@@ -159,30 +172,6 @@
     updateTotal();
   }
 
-  function fillSample() {
-    const today = new Date();
-    const date = new Date(today.getFullYear(), today.getMonth(), Math.max(1, today.getDate() - 2));
-    const due = new Date(today.getFullYear(), today.getMonth() + 1, date.getDate());
-    const fmt = d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
-    const sample = {
-      supplier: 'Amman Office Supplies Co.',
-      invoiceNo: `AM-2026-${String(Math.floor(Math.random()*800)+100)}`,
-      invoiceDate: fmt(date), dueDate: fmt(due), currency: 'JOD',
-      taxRate: '16', subtotal: '5200.000', taxAmount: '832.000',
-      description: 'Office equipment, printer supplies and stationery.'
-    };
-    fields.forEach(key => { const el = $('#'+key); if (el) el.value = sample[key] ?? ''; });
-    state.extracted = true;
-    $('#confidenceBadge').textContent = 'Demo confidence · 96%';
-    $('#confidenceBadge').classList.add('ready');
-    setBanner('Sample extraction completed', 'AI-style sample values are ready. Review and edit every field before confirming.');
-    verifiedCheck.checked = false;
-    updateTotal();
-  }
-  $('#loadSampleBtn').addEventListener('click', () => {
-    fillSample();
-    showToast('Sample invoice loaded. Review the details before continuing.');
-  });
   extractBtn.addEventListener('click', async () => {
     if (!state.file) return;
     extractBtn.disabled = true;
@@ -217,60 +206,7 @@
     }
   });
 
-  function generateEntryNumber() {
-    const year = new Date().getFullYear();
-    const key = `mizan:ai-capture-entry-sequence:${year}`;
-    const next = Number(localStorage.getItem(key) || 0) + 1;
-    localStorage.setItem(key, String(next));
-    return `JE-${year}-${String(next).padStart(4,'0')}`;
-  }
-  function postItem(item, actor) {
-    item.status = 'posted';
-    item.approvedBy = actor;
-    item.approvedAt = new Date().toISOString();
-    item.journalEntry = generateEntryNumber();
-    item.postedAt = new Date().toISOString();
-  }
-  function renderQueue() {
-    const role = $('#demoRole').value;
-    const queue = $('#approvalQueue');
-    const waiting = state.items.filter(item => item.status === 'waiting_admin').length;
-    const posted = state.items.filter(item => item.status === 'posted').length;
-    $('#statReviewed').textContent = state.items.length;
-    $('#statWaiting').textContent = waiting;
-    $('#statPosted').textContent = posted;
-    $('#roleHint').textContent = role === 'admin'
-      ? 'Company admin view: review invoices above JOD 5,000 and approve or reject them.'
-      : 'Accountant view: invoices above JOD 5,000 wait for the company admin. Lower-value invoices are posted after accountant confirmation.';
-    if (!state.items.length) {
-      queue.innerHTML = '<div class="aic-queue-empty"><span><svg class="icon" aria-hidden="true"><use href="#icon-folder-open"></use></svg></span><b>No invoices in the queue yet</b><small>Submit a reviewed invoice to see its approval path here.</small></div>';
-      return;
-    }
-    queue.innerHTML = state.items.slice().reverse().map(item => {
-      const status = item.status === 'waiting_admin'
-        ? '<span class="aic-status wait">Waiting for admin</span>'
-        : item.status === 'posted'
-          ? `<span class="aic-status done">Posted · <span class="aic-entry-no">${escapeHtml(item.journalEntry)}</span></span>`
-          : '<span class="aic-status rejected">Rejected</span>';
-      let actions = '';
-      if (role === 'admin' && item.status === 'waiting_admin') {
-        actions = `<button class="aic-mini-btn approve" data-action="approve" data-id="${item.id}">Approve & post</button><button class="aic-mini-btn reject" data-action="reject" data-id="${item.id}">Reject</button>`;
-      } else if (role === 'accountant' && item.status === 'waiting_admin') {
-        actions = '<small class="aic-queue-main">Admin action required</small>';
-      } else if (item.status === 'posted') {
-        actions = `<span class="aic-entry-no">${escapeHtml(item.journalEntry)}</span>`;
-      } else {
-        actions = `<small>Reason: ${escapeHtml(item.rejectionReason || 'Not provided')}</small>`;
-      }
-      return `<article class="aic-queue-item">
-        <div class="aic-queue-main"><strong>${escapeHtml(item.supplier)} · ${escapeHtml(item.invoiceNo)}</strong><small>${escapeHtml(item.createdAtLabel)} · ${escapeHtml(item.currency)} · ${item.total.toFixed(3)}</small>${item.fileName ? `<small>Source: ${escapeHtml(item.fileName)}</small>` : ''}</div>
-        <div class="aic-queue-amount"><b>${money(item.total,item.currency)}</b><small>${item.total > THRESHOLD ? 'Admin approval required' : 'Within accountant limit'}</small><div>${status}</div></div>
-        <div class="aic-queue-actions">${actions}</div>
-      </article>`;
-    }).join('');
-  }
-
-  form.addEventListener('submit', event => {
+  form.addEventListener('submit', async event => {
     event.preventDefault();
     const total = updateTotal();
     const date = $('#invoiceDate').value;
@@ -278,76 +214,56 @@
     if (dueDate < date) { showToast('Due date cannot be earlier than invoice date.'); return; }
     if (!verifiedCheck.checked) { showToast('Please confirm that you reviewed the source document.'); return; }
     if (total <= 0) { showToast('Invoice total must be greater than zero.'); return; }
-    const item = {
-      id: `${Date.now()}-${Math.random().toString(16).slice(2,7)}`,
-      supplier: $('#supplier').value.trim(),
-      invoiceNo: $('#invoiceNo').value.trim(),
-      invoiceDate: date,
-      dueDate,
-      currency: $('#currency').value,
-      subtotal: Number(subtotal.value),
-      tax: Number(taxAmount.value || 0),
-      total,
-      description: $('#description').value.trim(),
-      fileName: state.file?.name || '',
-      createdAtLabel: new Date().toLocaleString(),
-      status: total > THRESHOLD ? 'waiting_admin' : 'posted',
-      approvedBy: null,
-      journalEntry: null
-    };
-    if (item.status === 'posted') postItem(item, 'Accountant');
-    state.items.push(item);
-    persist();
-    renderQueue();
-    form.reset();
-    state.extracted = false;
-    clearPreview();
-    $('#confidenceBadge').textContent = 'Waiting for document';
-    $('#confidenceBadge').classList.remove('ready');
-    setBanner('Ready when you are', 'Upload a document, then extract fields with AI to populate this form.');
-    updateTotal();
-    showToast(item.status === 'waiting_admin'
-      ? 'Submitted. This invoice is waiting for company admin approval.'
-      : `Approved by accountant. Journal entry ${item.journalEntry} generated.`);
-    $('#approvalQueue').scrollIntoView({behavior:'smooth',block:'nearest'});
-  });
+    const selectedRate = Number(taxRate.selectedOptions[0]?.dataset.rate || 0);
+    const expectedTax = Number((Number(subtotal.value) * selectedRate / 100).toFixed(3));
+    if (Math.abs(expectedTax - Number(taxAmount.value || 0)) > 0.001) {
+      showToast('Tax amount does not match the selected company tax rate. Correct it before continuing.');
+      return;
+    }
 
-  $('#approvalQueue').addEventListener('click', event => {
-    const button = event.target.closest('[data-action]');
-    if (!button) return;
-    const item = state.items.find(row => row.id === button.dataset.id);
-    if (!item || item.status !== 'waiting_admin') return;
-    if ($('#demoRole').value !== 'admin') { showToast('Switch to Company admin to complete this action.'); return; }
-    if (button.dataset.action === 'approve') {
-      postItem(item, 'Company admin');
-      persist(); renderQueue();
-      showToast(`Invoice approved. Journal entry ${item.journalEntry} generated.`);
-    } else if (button.dataset.action === 'reject') {
-      const reason = prompt('Reason for rejection (required):');
-      if (reason === null) return;
-      if (!reason.trim()) { showToast('Please enter a rejection reason.'); return; }
-      item.status = 'rejected';
-      item.rejectionReason = reason.trim();
-      item.rejectedBy = 'Company admin';
-      persist(); renderQueue();
-      showToast('Invoice rejected and returned for correction.');
+    $('#submissionInvoiceNo').value = $('#invoiceNo').value.trim();
+    $('#submissionContactId').value = supplierContact.value;
+    $('#submissionIssueDate').value = date;
+    $('#submissionDueDate').value = dueDate;
+    $('#submissionAccountId').value = expenseAccount.value;
+    $('#submissionTaxRateId').value = taxRate.value;
+    $('#submissionDescription').value = $('#description').value.trim() || `Supplier invoice ${$('#invoiceNo').value.trim()}`;
+    $('#submissionUnitPrice').value = Number(subtotal.value).toFixed(3);
+    const submission = new FormData($('#captureSubmissionForm'));
+    submission.append('invoice_file', state.file);
+    submitBtn.disabled = true;
+
+    try {
+      const response = await fetch($('#captureSubmissionForm').action, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: {'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest'},
+        body: submission
+      });
+      const result = await response.json();
+      if (!response.ok || !result.ok) {
+        const firstError = Object.values(result.errors || {}).flat()[0];
+        throw new Error(firstError || result.message || 'Invoice could not be saved.');
+      }
+      window.location.assign(result.redirect);
+    } catch (error) {
+      showToast(error.message || 'Invoice could not be saved.');
+      updateSubmitState();
     }
   });
-  $('#demoRole').addEventListener('change', renderQueue);
-  [subtotal,taxAmount,$('#currency'),taxRate,$('#supplier'),$('#invoiceNo'),$('#invoiceDate'),$('#dueDate'),verifiedCheck].forEach(el => {
+  [subtotal,taxAmount,$('#currency'),taxRate,$('#supplier'),supplierContact,expenseAccount,$('#invoiceNo'),$('#invoiceDate'),$('#dueDate'),verifiedCheck].forEach(el => {
     el.addEventListener('input', () => {
-      if (el === taxRate) taxAmount.value = (Number(subtotal.value || 0) * Number(taxRate.value || 0) / 100).toFixed(3);
+      if (el === taxRate) taxAmount.value = (Number(subtotal.value || 0) * selectedTaxRate() / 100).toFixed(3);
       updateTotal();
     });
     el.addEventListener('change', () => {
-      if (el === taxRate) taxAmount.value = (Number(subtotal.value || 0) * Number(taxRate.value || 0) / 100).toFixed(3);
+      if (el === taxRate) taxAmount.value = (Number(subtotal.value || 0) * selectedTaxRate() / 100).toFixed(3);
       updateTotal();
     });
   });
-  subtotal.addEventListener('input', () => { taxAmount.value = (Number(subtotal.value || 0) * Number(taxRate.value || 0) / 100).toFixed(3); updateTotal(); });
+  subtotal.addEventListener('input', () => { taxAmount.value = (Number(subtotal.value || 0) * selectedTaxRate() / 100).toFixed(3); updateTotal(); });
   $('#currency').addEventListener('change', updateTotal);
-  $('#taxRate').addEventListener('change', () => { taxAmount.value = (Number(subtotal.value || 0) * Number(taxRate.value || 0) / 100).toFixed(3); updateTotal(); });
+  $('#taxRate').addEventListener('change', () => { taxAmount.value = (Number(subtotal.value || 0) * selectedTaxRate() / 100).toFixed(3); updateTotal(); });
 
-  renderQueue();
   updateTotal();
 })();

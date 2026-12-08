@@ -96,7 +96,60 @@
 @keyframes ttl-flash{from{box-shadow:0 0 0 2px var(--ttl-gold),0 24px 50px -24px rgba(0,0,0,.55)}}
 
 /* dashboard */
-.ttl-dash{display:grid;grid-template-columns:208px 1fr;height:600px;border-radius:13px;overflow:hidden;background:var(--ttl-paper);color:var(--ttl-ink);font-size:13px}
+.ttl-dash{display:grid;grid-template-columns:208px 1fr;height:600px;border-radius:13px;overflow:hidden;background:#10212d;color:#edf5f2;font-size:13px;border:1px solid rgba(161,214,198,.12);box-shadow:0 32px 90px -44px rgba(5,14,20,.8)}
+.ttl-dash .ttl-side{background:#0b1823;border-right-color:rgba(171,205,193,.11)}
+.ttl-dash .ttl-side-brand,.ttl-dash .ttl-crumbs b,.ttl-dash .ttl-h3,.ttl-dash .ttl-total,.ttl-dash .ttl-recent-head b,.ttl-dash .ttl-break-head b{color:#f1f7f4}
+.ttl-dash .ttl-side-label,.ttl-dash .ttl-side-item,.ttl-dash .ttl-side-acc,.ttl-dash .ttl-side-foot,.ttl-dash .ttl-crumbs,.ttl-dash .ttl-k,.ttl-dash .ttl-delta,.ttl-dash .ttl-acc-kind,.ttl-dash .ttl-recent-text,.ttl-dash .ttl-break-head span,.ttl-dash .ttl-led-date{color:#8ca6a8}
+.ttl-dash .ttl-side-item[data-on],.ttl-dash .ttl-side-acc[data-on]{background:#7bdcb01a;color:#ccebe2;box-shadow:0 0 0 1px rgba(123,220,176,.13)}
+.ttl-dash .ttl-main{background:linear-gradient(145deg,#10222e 0%,#122431 58%,#0e1d28 100%)}
+.ttl-dash .ttl-crumbs{border-bottom-color:rgba(171,205,193,.1)}
+.ttl-dash .ttl-live{background:rgba(123,220,176,.1);color:#79d9ae}
+.ttl-dash .ttl-seg{background:#09151f;border-color:rgba(171,205,193,.12)}
+.ttl-dash .ttl-seg button{color:#91aaa9}
+.ttl-dash .ttl-seg button[aria-selected="true"]{background:#1b3440;color:#eff7f4;box-shadow:0 1px 2px rgba(0,0,0,.25)}
+.ttl-dash .ttl-accs{grid-template-columns:repeat(3,1fr)}
+.ttl-dash .ttl-acc{background:linear-gradient(145deg,rgba(50,75,83,.72),rgba(20,43,54,.88));border-color:rgba(167,205,192,.13);box-shadow:inset 0 1px 0 rgba(255,255,255,.025)}
+.ttl-dash .ttl-acc:hover,.ttl-dash .ttl-acc[data-on]{border-color:rgba(123,220,176,.42);box-shadow:0 16px 30px -24px rgba(123,220,176,.35)}
+.ttl-dash .ttl-acc-top{color:#a7bdba}
+.ttl-dash .ttl-acc-bal{color:#f3faf7;font-size:20px}
+.ttl-dash .ttl-recent,.ttl-dash .ttl-break{border-top:0}
+.ttl-dash .ttl-recent-row{border-top-color:rgba(171,205,193,.08)}
+.ttl-dash .ttl-led-amt{color:#b6cbc6}
+.ttl-dash .ttl-led-amt[data-in]{color:#79d9ae}
+.ttl-dash .ttl-spark-svg{height:90px}
+.ttl-dash .ttl-spark-svg path[data-sp="line"]{stroke:#79d9ae}
+.ttl-dash .ttl-spark-svg stop:first-child{stop-color:#79d9ae}
+.ttl-dash .ttl-spark-svg stop:last-child{stop-color:#79d9ae}
+.ttl-dash .ttl-break .ttl-bar span{height:11px;box-shadow:0 0 18px rgba(123,220,176,.08)}
+.ttl-dash .ttl-recent-head .ttl-link{color:#79d9ae}
+.ttl-dash-head{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:2px 0 14px}
+.ttl-dash-greet small{display:block;font-size:8px;color:#78979a;letter-spacing:.08em}
+.ttl-dash-greet h3{margin:3px 0 0;font-size:16px;font-weight:500;color:#edf7f3}
+.ttl-dash-actions{display:flex;align-items:center;gap:7px}
+.ttl-dash-actions button{display:grid;place-items:center;width:28px;height:28px;border:1px solid rgba(170,205,193,.12)!important;border-radius:7px;background:rgba(255,255,255,.035)!important;color:#b7cbc6!important;font-size:16px}
+.ttl-dash-search{display:flex;align-items:center;width:190px;height:28px;padding:0 9px;border:1px solid rgba(170,205,193,.1);border-radius:7px;background:rgba(6,18,27,.35);color:#719194;font-size:12px}
+.ttl-dash-search em{margin-left:6px;font-style:normal;color:#6f898b;font-size:9px}
+.ttl-crumbs-ref{display:none}
+.ttl-dash .ttl-view{padding-top:10px}
+.ttl-ov-ref{align-items:flex-end!important}
+.ttl-ov-ref>div:first-child{min-width:220px}
+.ttl-total-ref{font-size:31px!important;margin-top:2px!important}
+.ttl-dash .ttl-spark{max-width:290px}
+.ttl-dash .ttl-spark-svg{height:78px}
+.ttl-dash .ttl-accs-ref{gap:8px;margin-top:12px}
+.ttl-dash .ttl-accs-ref .ttl-acc{min-height:92px;padding:10px;background:linear-gradient(145deg,rgba(45,78,86,.78),rgba(20,48,59,.92))}
+.ttl-dash .ttl-accs-ref .ttl-acc-bal{font-size:17px}
+.ttl-dash-mid{display:grid;grid-template-columns:1.15fr .85fr;gap:10px;margin-top:10px}
+.ttl-dash .ttl-recent-ref{margin-top:0;min-height:150px;padding:11px;border:1px solid rgba(170,205,193,.1);border-radius:10px;background:rgba(8,22,31,.28)}
+.ttl-dash .ttl-recent-row{grid-template-columns:48px 1fr auto;padding:6px 0;font-size:10px}
+.ttl-dash .ttl-break-ref{margin-top:0!important;min-height:150px;padding:11px;border:1px solid rgba(170,205,193,.1);border-radius:10px;background:rgba(8,22,31,.28)}
+.ttl-dash .ttl-break-ref .ttl-bar{margin-top:18px}
+.ttl-dash .ttl-break-ref .ttl-legend{gap:4px 8px;margin-top:14px;font-size:9px}
+.ttl-device-bezel{background:linear-gradient(145deg,#101d28,#071019)!important;border:1px solid rgba(184,220,206,.1)!important}
+.ttl-flow{background:linear-gradient(145deg,#18313c,#10242f)!important;border-color:rgba(179,223,209,.1)!important}
+.ttl-flow-chip{background:rgba(255,255,255,.06)!important}
+.ttl-flow-chip i{background:#79d9ae!important}
+.ttl-flow-chip-b i{background:#a8b8ef!important}
 .ttl-side{background:color-mix(in srgb,var(--ttl-page) 70%,var(--ttl-paper));border-right:1px solid var(--ttl-rule);padding:16px 10px;display:flex;flex-direction:column;gap:2px;overflow:hidden}
 .ttl-side-brand{display:flex;align-items:center;gap:8px;font-weight:600;font-size:12.5px;padding:2px 8px 14px}
 .ttl-side-label{font-size:10.5px;letter-spacing:.07em;text-transform:uppercase;color:var(--ttl-muted);padding:12px 8px 6px}
@@ -564,10 +617,12 @@
 .ttl-nav-in{height:72px;padding-right:18px;padding-left:18px;font-family:"Inter Tight","Inter",ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}
 .ttl-nav[data-scrolled]{height:72px}
 .ttl-brand{font-family:"Inter Tight","Inter",sans-serif;font-size:17px;font-weight:600;letter-spacing:-.025em}
-.ttl-nav-links{justify-content:center;gap:2px}
+.ttl-nav-links{position:absolute;top:50%;left:50%;justify-content:center;gap:2px;flex:none;transform:translate(-50%,-50%)}
 .ttl-nav-link{font-family:"Inter Tight","Inter",sans-serif;font-size:14px;font-weight:500;letter-spacing:0}
-.ttl-nav-end{gap:10px}
+.ttl-nav-links{min-width:0;max-width:520px}
+.ttl-nav-end{position:relative;z-index:5;gap:10px;flex:none;pointer-events:auto}
 .ttl-nav-end .ttl-btn{height:40px;border-radius:999px;font-family:"Inter Tight","Inter",sans-serif;font-size:13px;font-weight:600}
+.ttl-login-public{display:inline-flex!important;position:relative;z-index:6;cursor:pointer;pointer-events:auto}
 .ttl-h1,.ttl-h2,.ttl-h3,.ttl-benefits-text,.ttl-res-title,.ttl-cta-in h2,.ttl-op-copy h2{font-family:"Inter Tight","Inter",ui-sans-serif,system-ui,sans-serif}
 .ttl-stage-count,.ttl-feat-n{display:none!important}
 </style>
@@ -615,9 +670,9 @@
             @auth
                 <a href="{{ route('dashboard') }}" class="ttl-nav-link ttl-hide-sm">Dashboard</a>
             @else
-                <a href="{{ route('login') }}" class="ttl-nav-link ttl-hide-sm">Sign in</a>
+                <a href="{{ route('login') }}" class="ttl-nav-link ttl-login-public" id="ttlSignIn">Sign in</a>
             @endauth
-            <a href="{{ route('setup') }}" class="ttl-btn ttl-btn-dark ttl-btn-sm">Try it now</a>
+            <a href="{{ route('setup') }}" class="ttl-btn ttl-btn-dark ttl-btn-sm" id="ttlTryNow">Try it now</a>
             <button type="button" class="ttl-burger" id="burger" aria-label="Open menu" aria-expanded="false"></button>
         </div>
         <div class="ttl-sheet" id="sheet">
@@ -628,8 +683,9 @@
             @auth
                 <a href="{{ route('dashboard') }}">Dashboard <span data-ic="arrow" data-s="15"></span></a>
             @else
-                <a href="{{ route('login') }}">Sign in <span data-ic="arrow" data-s="15"></span></a>
+                <a href="{{ route('login') }}" id="ttlMobileSignIn">Sign in <span data-ic="arrow" data-s="15"></span></a>
             @endauth
+            <a href="{{ route('setup') }}" id="ttlMobileTryNow">Try it now <span data-ic="arrow" data-s="15"></span></a>
         </div>
     </div>
     <span class="ttl-progress" aria-hidden="true"></span>
@@ -869,6 +925,18 @@
 <script>
 (function () {
     var root = document.getElementById('ttl');
+    var signInLink = document.getElementById('ttlSignIn');
+    var mobileSignInLink = document.getElementById('ttlMobileSignIn');
+    var tryNowLink = document.getElementById('ttlTryNow');
+    var mobileTryNowLink = document.getElementById('ttlMobileTryNow');
+    function goTo(event, url) {
+        event.preventDefault();
+        window.location.assign(url);
+    }
+    if (signInLink) signInLink.addEventListener('click', function (event) { goTo(event, '{{ route("login") }}'); });
+    if (mobileSignInLink) mobileSignInLink.addEventListener('click', function (event) { goTo(event, '{{ route("login") }}'); });
+    if (tryNowLink) tryNowLink.addEventListener('click', function (event) { goTo(event, '{{ route("setup") }}'); });
+    if (mobileTryNowLink) mobileTryNowLink.addEventListener('click', function (event) { goTo(event, '{{ route("setup") }}'); });
     var reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     function $(s, r) { return (r || root).querySelector(s); }
     function $$(s, r) { return Array.prototype.slice.call((r || root).querySelectorAll(s)); }
@@ -1063,7 +1131,7 @@
             h += '<button type="button" class="ttl-side-acc" data-act="focus" data-id="' + a.id + '"' + (D.view === 'overview' && D.focus === a.id ? ' data-on' : '') + '><i style="background:' + COLORS[i % 3] + '"></i><span>' + esc(a.name) + '</span><small data-n="' + (i + 1) + '" data-f="compact"></small></button>';
         });
         h += '<div class="ttl-side-foot">' + icon(I.doc, 14) + ' Statements</div></aside>';
-        h += '<div class="ttl-main"><div class="ttl-crumbs"><span>Books</span><span aria-hidden="true">/</span><b>Amman Trade Co.</b><span class="ttl-live"><i></i> Live</span></div>';
+        h += '<div class="ttl-main"><div class="ttl-dash-head"><div class="ttl-dash-greet"><small>MONDAY, DECEMBER 6</small><h3>Good morning, Ines</h3></div><div class="ttl-dash-actions"><span class="ttl-dash-search">⌕ <em>Search accounts, invoices...</em></span><button type="button" aria-label="Notifications">◦</button><button type="button" aria-label="Add">+</button></div></div><div class="ttl-crumbs ttl-crumbs-ref"><span>Books</span><span aria-hidden="true">/</span><b>Amman Trade Co.</b><span class="ttl-live"><i></i> Live</span></div>';
         h += '<div class="ttl-tabs-sm" role="tablist">';
         navItems.forEach(function (n) {
             h += '<button type="button" role="tab" data-act="' + (n[0] === 'move' ? 'move' : 'view') + '" data-v="' + n[0] + '" aria-selected="' + (D.view === n[0]) + '">' + n[1] + '</button>';
@@ -1080,29 +1148,29 @@
 
     function viewOverview(tot, shares) {
         var r = RANGES[D.range];
-        var h = '<div class="ttl-ov-head"><div><h3 class="ttl-h3">Overview</h3><div class="ttl-k">Total balance</div><div class="ttl-total" data-n="0" data-f="money"></div>' +
+        var h = '<div class="ttl-ov-head ttl-ov-ref"><div><div class="ttl-k">Overview</div><div class="ttl-total ttl-total-ref" data-n="0" data-f="money"></div>' +
             '<div class="ttl-delta"><span>' + r.delta + '</span> past ' + r.word + '</div></div>' +
             '<div class="ttl-spark"><div class="ttl-seg" role="tablist">';
         RANGES.forEach(function (x, i) { h += '<button type="button" role="tab" data-act="range" data-i="' + i + '" aria-selected="' + (D.range === i) + '">' + x.label + '</button>'; });
         h += '</div><svg class="ttl-svg ttl-spark-svg" viewBox="0 0 300 84" width="300" height="84" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="spg" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="var(--ttl-gold)" stop-opacity="0.28"/><stop offset="1" stop-color="var(--ttl-gold)" stop-opacity="0"/></linearGradient></defs>' +
             '<path data-sp="area" fill="url(#spg)"/><path data-sp="line" fill="none" stroke="var(--ttl-gold)" stroke-width="1.6" vector-effect="non-scaling-stroke"/></svg></div></div>';
-        h += '<div class="ttl-accs">';
+        h += '<div class="ttl-accs ttl-accs-ref">';
         accounts.forEach(function (a, i) {
             h += '<button type="button" class="ttl-acc" data-act="move" data-id="' + a.id + '"' + (D.focus === a.id ? ' data-on' : '') + (D.focus && D.focus !== a.id ? ' data-dim' : '') + ' aria-label="Move money from ' + esc(a.name) + '">' +
                 '<span class="ttl-acc-top"><i style="background:' + COLORS[i % 3] + '"></i>' + esc(a.name) + icon(I.arrow, 13, 1.6, 'ttl-acc-go') + '</span>' +
                 '<span class="ttl-acc-bal" data-n="' + (i + 1) + '" data-f="money"></span><span class="ttl-acc-kind">' + esc(a.kind) + '</span></button>';
         });
-        h += '</div><div class="ttl-recent"><div class="ttl-recent-head"><b>Recent activity</b><button type="button" class="ttl-link" data-act="view" data-v="activity">View all</button></div>';
+        h += '</div><div class="ttl-dash-mid"><div class="ttl-recent ttl-recent-ref"><div class="ttl-recent-head"><b>Recent activity</b><button type="button" class="ttl-link" data-act="view" data-v="activity">View all</button></div>';
         activity.slice(0, 3).forEach(function (a) {
             h += '<div class="ttl-recent-row"><span class="ttl-led-date">' + esc(a.date) + '</span><span class="ttl-recent-text">' + esc(a.text) + '</span><span class="ttl-led-amt"' + (a.amount > 0 ? ' data-in' : '') + '>' + (a.amount > 0 ? '+' : '') + money(a.amount) + '</span></div>';
         });
-        h += '</div><div class="ttl-break"><div class="ttl-break-head"><b>Cash breakdown</b><span>Balances held across accounts</span></div><div class="ttl-bar" id="bar">';
+        h += '</div><div class="ttl-break ttl-break-ref"><div class="ttl-break-head"><b>Cash breakdown</b><span>Balances held across accounts</span></div><div class="ttl-bar" id="bar">';
         accounts.forEach(function (a, i) {
             h += '<span tabindex="0" data-i="' + i + '" data-w="' + i + '"' + (D.focus && D.focus !== a.id ? ' data-dim' : '') + ' style="background:' + COLORS[i % 3] + '" aria-label="' + esc(a.name) + ' ' + shares[i] + '%"></span>';
         });
         h += '</div><div class="ttl-legend">';
         accounts.forEach(function (a, i) { h += '<span><i style="background:' + COLORS[i % 3] + '"></i>' + shares[i] + '% ' + esc(a.name) + '</span>'; });
-        return h + '</div></div>';
+        return h + '</div></div></div>';
     }
 
     function viewMove() {

@@ -6,7 +6,7 @@
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <title>@yield('title') — Mizan</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap">
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700;800&display=swap">
     <link rel="stylesheet" href="{{ asset('css/brand.css') }}?v={{ filemtime(public_path('css/brand.css')) }}">
     <link rel="stylesheet" href="{{ asset('css/dashboard.css') }}?v={{ filemtime(public_path('css/dashboard.css')) }}">
     @stack('head')
@@ -20,6 +20,7 @@
             <button class="burger" id="burger" aria-label="Open menu" aria-controls="sidebar" aria-expanded="false"><svg class="icon" aria-hidden="true"><use href="#icon-menu"></use></svg></button>
             <input class="search" type="search" placeholder="Search invoices, customers, entries…" aria-label="Search">
             <div class="who">
+                <button type="button" class="theme-toggle" id="themeToggle" aria-label="Switch color theme" title="Switch color theme"><span class="theme-icon" aria-hidden="true">◐</span></button>
                 <div class="av">{{ strtoupper(substr(auth()->user()->name, 0, 1)) }}</div>
                 <div><b>{{ auth()->user()->name }}</b><small>{{ auth()->user()->role === 'viewer' ? 'Financial Auditor' : ucfirst(auth()->user()->role) }}</small></div>
                 <form method="POST" action="{{ route('logout') }}">

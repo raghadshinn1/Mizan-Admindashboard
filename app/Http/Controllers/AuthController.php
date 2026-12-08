@@ -28,9 +28,9 @@ class AuthController extends Controller
 
         $user = User::where('email', $credentials['email'])->first();
 
-        if ($user?->role === 'admin') {
+        if (in_array($user?->role, ['admin', 'owner'], true)) {
             return back()
-                ->withErrors(['email' => 'Administrator accounts must sign in through the /admin portal.'])
+                ->withErrors(['email' => 'Administrator accounts must sign in through the private portal.'])
                 ->onlyInput('email');
         }
 
@@ -42,7 +42,7 @@ class AuthController extends Controller
 
         $request->session()->regenerate();
 
-        return redirect()->intended(route('dashboard'));
+        return redirect()->intended($user->role === 'owner' ? route('owner.dashboard') : route('dashboard'));
     }
 
     public function createAdmin(): View
@@ -60,15 +60,18 @@ class AuthController extends Controller
             'password' => ['required', 'string'],
         ]);
 
-        if (! Auth::attempt($credentials + ['role' => 'admin', 'is_active' => true], $request->boolean('remember'))) {
+        if (! Auth::attempt($credentials + ['is_active' => true], $request->boolean('remember'))
+            || ! in_array(Auth::user()?->role, ['admin', 'owner'], true)) {
+            Auth::logout();
+
             return back()
-                ->withErrors(['email' => 'The provided credentials are invalid or this account is not an active admin.'])
+                ->withErrors(['email' => 'The provided credentials are invalid or this account is not an active administrator.'])
                 ->onlyInput('email');
         }
 
         $request->session()->regenerate();
 
-        return redirect()->route('admin.dashboard');
+        return redirect()->route(Auth::user()->role === 'owner' ? 'owner.dashboard' : 'admin.dashboard');
     }
 
     public function destroy(Request $request): RedirectResponse

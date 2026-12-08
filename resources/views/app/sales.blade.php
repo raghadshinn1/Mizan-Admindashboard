@@ -100,7 +100,7 @@
 
 <div class="tabs" data-tabs>
     <button class="on" type="button" data-t="inv">Invoices</button>
-    <button type="button" data-t="cn">Credit notes</button>
+    <button type="button" data-t="cn">Credit & debit notes</button>
 </div>
 
 <div class="pane on" data-p="inv">
@@ -125,21 +125,28 @@
                         $status = $invoice->status === 'open' && (float) $paid >= (float) $invoice->total - 0.0005 ? 'paid' : $invoice->status;
                     @endphp
                     <tr data-status="{{ $status }}">
-                        <td>{{ $invoice->number }}</td>
+                        <td><a href="{{ route('invoices.show', $invoice) }}">{{ $invoice->number }}</a></td>
                         <td>{{ $invoice->contact?->name ?? '—' }}</td>
                         <td>{{ $invoice->issue_date->format('d M Y') }}</td>
                         <td>{{ $invoice->due_date->format('d M Y') }}</td>
                         <td class="r">{{ number_format((float) $invoice->total, 3) }}</td>
                         <td><span class="badge {{ in_array($status, ['open', 'paid'], true) ? 'ok' : ($status === 'voided' ? 'bad' : 'warn') }}">{{ ucfirst($status) }}</span></td>
                         <td>
-                            @if (in_array($invoice->status, ['draft', 'pending'], true) && auth()->user()->role === 'admin')
-                                @if ((int) $invoice->created_by !== (int) auth()->id())
-                                    <form method="POST" action="{{ route('invoices.approve', $invoice) }}">@csrf<button class="mini-action" type="submit">Approve & post</button></form>
-                                @else
+                            @if (in_array($invoice->status, ['draft', 'pending'], true) && in_array(auth()->user()->role, ['admin', 'accountant'], true))
+                                @if ((int) $invoice->created_by === (int) auth()->id())
                                     <small>Creator cannot approve</small>
+                                @elseif ((float) $invoice->total > $approvalLimit && auth()->user()->role !== 'admin')
+                                    <small>Admin approval required</small>
+                                @else
+                                    <form method="POST" action="{{ route('invoices.approve', $invoice) }}">@csrf<button class="mini-action" type="submit">Approve & post</button></form>
+                                @endif
+                            @elseif ($invoice->status === 'open')
+                                <small>{{ $invoice->journalEntry?->entry_number ?? '—' }}</small>
+                                @if (auth()->user()->role === 'admin')
+                                    <button class="mini-action" type="button" data-void-url="{{ route('invoices.void', $invoice) }}">Void</button>
                                 @endif
                             @else
-                                <small>{{ $invoice->journalEntry?->entry_number ?? '—' }}</small>
+                                <small>{{ $invoice->voidEntry?->entry_number ?? '—' }}</small>
                             @endif
                         </td>
                     </tr>
@@ -154,8 +161,15 @@
 </div>
 
 <div class="pane" data-p="cn">
-    <x-card title="Credit notes">
-        <p class="empty-message">Credit note creation is not enabled yet. Existing credit notes will appear here when the workflow is added.</p>
+    <x-card title="Credit and debit notes">
+        <div class="tbl"><table><thead><tr><th>Number</th><th>Related invoice</th><th>Customer</th><th>Type</th><th>Date</th><th class="r">Amount</th><th>Status</th></tr></thead><tbody>
+        @forelse ($invoices->whereIn('doc_kind', ['credit_note', 'debit_note']) as $note)
+            <tr><td><a href="{{ route('invoices.show', $note) }}">{{ $note->number }}</a></td><td>{{ $note->relatedInvoice?->number ?? '—' }}</td><td>{{ $note->contact?->name ?? '—' }}</td><td>{{ ucfirst(str_replace('_', ' ', $note->doc_kind)) }}</td><td>{{ $note->issue_date->format('d M Y') }}</td><td class="r">{{ number_format((float) $note->total, 3) }}</td><td>{{ ucfirst($note->status) }}</td></tr>
+        @empty
+            <tr><td colspan="7" class="empty-message">No credit or debit notes yet.</td></tr>
+        @endforelse
+        </tbody></table></div>
     </x-card>
 </div>
+@include('partials.invoice-void-modal')
 @endsection

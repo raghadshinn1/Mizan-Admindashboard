@@ -1,5 +1,23 @@
 (() => {
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const themeToggle = document.querySelector('#themeToggle');
+  const savedTheme = localStorage.getItem('mizan-theme');
+  const initialTheme = savedTheme === 'light' ? 'light' : 'dark';
+  document.body.dataset.theme = initialTheme;
+  const syncThemeToggle = () => {
+    const isDark = document.body.dataset.theme === 'dark';
+    themeToggle?.setAttribute('aria-pressed', String(isDark));
+    themeToggle?.setAttribute('aria-label', isDark ? 'Switch to light theme' : 'Switch to dark theme');
+    const icon = themeToggle?.querySelector('.theme-icon');
+    if (icon) icon.textContent = isDark ? '☾' : '☀';
+  };
+  syncThemeToggle();
+  themeToggle?.addEventListener('click', () => {
+    const nextTheme = document.body.dataset.theme === 'dark' ? 'light' : 'dark';
+    document.body.dataset.theme = nextTheme;
+    localStorage.setItem('mizan-theme', nextTheme);
+    syncThemeToggle();
+  });
   const sidebar = document.querySelector('#sidebar');
   const scrim = document.querySelector('#scrim');
   const burger = document.querySelector('#burger');
