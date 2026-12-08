@@ -1,3 +1,44 @@
+# Mizan
+
+Mizan is a Laravel accounting workspace for small businesses. It supports company-scoped users, supplier and customer invoices, approval workflows, journal entries, payments, VAT reporting, and an append-only audit trail.
+## Requirements
+
+- PHP 8.2 or newer with the extensions required by Laravel
+- Composer
+- Node.js and npm
+- SQLite for a local setup, or a supported MySQL database
+## Local setup
+
+From the project directory in PowerShell:
+
+```powershell
+composer install
+Copy-Item .env.example .env
+php artisan key:generate
+php artisan migrate --seed
+npm install
+npm run build
+php artisan owner:create
+php artisan serve
+```
+
+The seeder creates demo companies and users only in `local` or `testing` environments. Use `php artisan owner:create` to create the platform owner account, then sign in through `/admin`. The owner dashboard is available at `/owner/dashboard`.
+
+For AI invoice extraction, configure the Gemini API key and model names in the local environment using the `GEMINI_API_KEY`, `GEMINI_MODEL`, and `GEMINI_FALLBACK_MODEL` settings. Never commit or distribute `.env`.
+
+## Invoice approval
+
+Invoices are saved as drafts and must be approved by a different user than the creator. Accountants may approve invoices at or below their company's approval limit. Invoices above that limit require a company admin. Approval posts a balanced journal entry; voiding an unpaid posted invoice creates a reversing entry and requires a reason.
+
+## Tests
+
+```powershell
+php artisan test
+```
+
+## Delivery hygiene
+
+Do not include `.env`, SQLite database files, application logs, `vendor`, `node_modules`, or compiled local artifacts in a delivery archive. Start from tracked source files and provide environment-specific credentials and API keys out of band. Set `APP_DEBUG=false` in any shared or deployed environment.
 <p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400" alt="Laravel Logo"></a></p>
 
 <p align="center">

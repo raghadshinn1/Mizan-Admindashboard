@@ -22,6 +22,10 @@ class DatabaseSeeder extends Seeder
 {
     public function run(CompanySetupService $setup, AccountingService $accounting): void
     {
+        if (! app()->environment(['local', 'testing'])) {
+            return;
+        }
+
         DB::transaction(function () use ($setup, $accounting) {
             $company = Company::firstOrCreate(
                 ['name' => 'Mizan Demo Company'],
