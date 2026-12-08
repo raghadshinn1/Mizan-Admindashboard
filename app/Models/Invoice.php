@@ -21,6 +21,8 @@ class Invoice extends Model
         'related_invoice_id',
         'contact_id',
         'number',
+        'supplier_invoice_number',
+        'attachment_path',
         'issue_date',
         'due_date',
         'subtotal',

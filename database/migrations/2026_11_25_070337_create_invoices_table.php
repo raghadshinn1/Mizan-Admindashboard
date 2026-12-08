@@ -46,7 +46,8 @@ return new class extends Migration
         DB::statement("ALTER TABLE invoices ADD CONSTRAINT ck_inv_kind CHECK ((doc_kind = 'invoice' AND related_invoice_id IS NULL) OR (doc_kind <> 'invoice' AND related_invoice_id IS NOT NULL))");
         DB::statement('ALTER TABLE invoices ADD CONSTRAINT ck_inv_sod CHECK (approved_by IS NULL OR approved_by <> created_by)');
         DB::statement("ALTER TABLE invoices ADD CONSTRAINT ck_inv_open CHECK (status NOT IN ('open','voided') OR (number IS NOT NULL AND approved_by IS NOT NULL AND approved_at IS NOT NULL AND journal_entry_id IS NOT NULL))");
-        DB::statement("ALTER TABLE invoices ADD CONSTRAINT ck_inv_void CHECK (status <> 'voided' OR (void_entry_id IS NOT NULL AND voided_by IS NOT NULL AND voided_at IS NOT NULL AND void_reason IS NOT NULL AND CHAR_LENGTH(void_reason) >= 10))");
+        $lengthFunction = DB::getDriverName() === 'sqlite' ? 'LENGTH' : 'CHAR_LENGTH';
+        DB::statement("ALTER TABLE invoices ADD CONSTRAINT ck_inv_void CHECK (status <> 'voided' OR (void_entry_id IS NOT NULL AND voided_by IS NOT NULL AND voided_at IS NOT NULL AND void_reason IS NOT NULL AND {$lengthFunction}(void_reason) >= 10))");
     }
 
     public function down(): void
