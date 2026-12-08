@@ -2,6 +2,9 @@
 
 @section('title', 'Payments & Bank')
 @section('sub', 'Record receipts, supplier payments and cash expenses')
+@section('action')
+    <a class="btn" href="{{ route('bank-reconciliation') }}">Reconcile a statement</a>
+@endsection
 
 @section('content')
 @if (session('status'))
@@ -19,7 +22,7 @@
         <div><h2 id="paymentCreateTitle">Record payment</h2><p>Record a customer receipt, supplier payment, or expense.</p></div>
         <button class="workspace-modal__close" type="button" data-modal-close aria-label="Close dialog">×</button>
     </header>
-    <form class="form create-form" method="POST" action="{{ route('payments.store') }}">
+    <form class="form create-form" method="POST" enctype="multipart/form-data" action="{{ route('payments.store') }}">
         @csrf
         <label>Transaction type
             <select name="kind" id="paymentKind" required>
@@ -58,6 +61,7 @@
             </select>
         </label>
         <label>Reference (optional)<input name="reference" maxlength="60"></label>
+        <label>Receipt<input type="file" name="receipt" accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp"><small>Required above {{ $currency }} {{ number_format($receiptThreshold, 3) }} · Maximum 5 MB</small></label>
         <label class="full">Notes (optional)<input name="notes" maxlength="255"></label>
         <div class="full"><button class="btn" type="submit">Post payment and journal entry</button></div>
     </form>
@@ -85,7 +89,7 @@
                         <td>{{ str_replace('_', ' ', ucfirst($payment->method)) }}</td>
                         <td class="r">{{ number_format((float) $payment->amount, 3) }}</td>
                         <td><span class="badge {{ $payment->status === 'posted' ? 'ok' : 'bad' }}">{{ ucfirst($payment->status) }}</span></td>
-                        <td>{{ $payment->journalEntry?->entry_number ?? '—' }}</td>
+                        <td>{{ $payment->journalEntry?->entry_number ?? '—' }}@if ($payment->receipt_path)<br><a href="{{ route('payments.receipt', $payment) }}">Receipt</a>@endif</td>
                     </tr>
                 @empty
                     <tr><td colspan="7" class="empty-message">No payments recorded yet.</td></tr>

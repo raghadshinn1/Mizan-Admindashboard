@@ -45,7 +45,8 @@ return new class extends Migration
         DB::statement("ALTER TABLE payments ADD CONSTRAINT ck_pay_invoice CHECK ((kind = 'expense' AND invoice_id IS NULL) OR (kind <> 'expense' AND invoice_id IS NOT NULL))");
         DB::statement("ALTER TABLE payments ADD CONSTRAINT ck_pay_bank CHECK (method = 'cash' OR bank_account_id IS NOT NULL)");
         DB::statement('ALTER TABLE payments ADD CONSTRAINT ck_pay_sod CHECK (approved_by IS NULL OR approved_by <> created_by)');
-        DB::statement("ALTER TABLE payments ADD CONSTRAINT ck_pay_void CHECK (status <> 'voided' OR (void_entry_id IS NOT NULL AND voided_by IS NOT NULL AND voided_at IS NOT NULL AND void_reason IS NOT NULL AND CHAR_LENGTH(void_reason) >= 10))");
+        $lengthFunction = DB::getDriverName() === 'sqlite' ? 'LENGTH' : 'CHAR_LENGTH';
+        DB::statement("ALTER TABLE payments ADD CONSTRAINT ck_pay_void CHECK (status <> 'voided' OR (void_entry_id IS NOT NULL AND voided_by IS NOT NULL AND voided_at IS NOT NULL AND void_reason IS NOT NULL AND {$lengthFunction}(void_reason) >= 10))");
     }
 
     public function down(): void

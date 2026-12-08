@@ -2,9 +2,11 @@
 
 namespace App\Models;
 
+use App\Models\BankReconciliationItem;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class Payment extends Model
 {
@@ -95,5 +97,10 @@ class Payment extends Model
     public function voidedBy(): BelongsTo
     {
         return $this->belongsTo(User::class, 'voided_by');
+    }
+
+    public function reconciliationItem(): HasOne
+    {
+        return $this->hasOne(BankReconciliationItem::class);
     }
 }

@@ -26,7 +26,11 @@ class AccountingService
 
         if ($sequence) {
             $number = (int) $sequence->last_number + 1;
-            $sequence->update(['last_number' => $number]);
+            NumberSequence::query()
+                ->where('company_id', $companyId)
+                ->where('seq_key', $key)
+                ->where('seq_year', $year)
+                ->update(['last_number' => $number]);
         } else {
             $number = 1;
             NumberSequence::create([
@@ -46,7 +50,8 @@ class AccountingService
         string $memo,
         string $date,
         string $source,
-        array $lines
+        array $lines,
+        ?int $reversesEntryId = null
     ): JournalEntry {
         $this->requireOpenPeriod($companyId, $date);
         $debits = round(array_sum(array_column($lines, 'debit')), 3);
@@ -64,6 +69,7 @@ class AccountingService
             'entry_date' => $date,
             'memo' => $memo,
             'source' => $source,
+            'reverses_entry_id' => $reversesEntryId,
             'status' => 'posted',
             'created_by' => $user->id,
             'posted_by' => $user->id,
