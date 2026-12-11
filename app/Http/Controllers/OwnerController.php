@@ -19,7 +19,8 @@ class OwnerController extends Controller
     {
         $companies = Company::query()
             ->with(['users' => fn ($query) => $query->where('role', 'admin')->orderBy('name')])
-            ->withCount('users')
+            ->withCount(['users', 'invoices'])
+            ->withSum('invoices as invoice_volume', 'total')
             ->orderBy('name')
             ->get();
 
@@ -27,6 +28,9 @@ class OwnerController extends Controller
             'companies' => $companies,
             'adminCount' => User::query()->where('role', 'admin')->count(),
             'activeAdminCount' => User::query()->where('role', 'admin')->where('is_active', true)->count(),
+            'userCount' => User::query()->whereNotNull('company_id')->count(),
+            'invoiceCount' => \App\Models\Invoice::query()->count(),
+            'ownerCount' => User::query()->where('role', 'owner')->count(),
         ]);
     }
 

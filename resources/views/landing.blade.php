@@ -1,296 +1,183 @@
-@extends('layouts.app')
+:root {
+    color-scheme: dark;
+    --gold: #e6cb95;
+    --gold-deep: #b28c4b;
+    --ink: #f5f3ed;
+    --muted: #aaa9a7;
+    --line: rgba(255,255,255,.1);
+    --bg: #090b10;
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; scroll-padding-top: 80px; }
+body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font-family: Inter, ui-sans-serif, system-ui, -apple-system, sans-serif;
+    -webkit-font-smoothing: antialiased; line-height: 1.6;
+}
+a { color: inherit; text-decoration: none; }
+h1, h2, h3 { margin: 0; font-weight: 500; letter-spacing: -.04em; line-height: 1.08; }
+h1 { font-size: clamp(38px, 6.4vw, 72px); }
+h2 { font-size: clamp(28px, 4.2vw, 46px); }
+h3 { font-size: 19px; letter-spacing: -.02em; }
+p { margin: 0; }
+em { font-style: normal; color: var(--gold); }
+:focus-visible { outline: 2px solid var(--gold); outline-offset: 4px; }
 
-@section('title', 'Mizan — Clear accounting for your business')
+.eyebrow { color: var(--gold); font-size: 11px; font-weight: 600; letter-spacing: .22em; margin-bottom: 18px; }
+.lead { color: var(--muted); font-size: 17px; max-width: 520px; margin-top: 22px; }
+.fine { color: #8c8b88; font-size: 12px; margin-top: 16px; }
 
-@section('content')
-<nav id="nav">
-    <div class="wrap">
-        <a class="logo" href="#top"><i></i>Mizan</a>
-        <div class="links" id="navLinks">
-            <a href="#features">Features</a>
-            <a href="#why">Why Mizan</a>
-            <a href="#explore">Tools</a>
-            <a href="#how">How it works</a>
-            @auth
-                <a href="{{ route('dashboard') }}">Dashboard</a>
-            @else
-                <a href="{{ route('login') }}">Sign in</a>
-            @endauth
-        </div>
-        <button class="menu-toggle" id="menuToggle" type="button" aria-controls="navLinks" aria-expanded="false" aria-label="Open navigation menu">
-            <span class="menu-toggle-line menu-toggle-line--one" aria-hidden="true"></span>
-            <span class="menu-toggle-line menu-toggle-line--two" aria-hidden="true"></span>
-            <span class="menu-toggle-line menu-toggle-line--three" aria-hidden="true"></span>
-        </button>
-        <a class="btn" href="{{ route('setup') }}">Try it now</a>
-    </div>
-</nav>
+/* buttons */
+.btn-gold, .btn-ghost {
+    display: inline-flex; align-items: center; gap: 8px; border-radius: 10px;
+    padding: 10px 16px; font-size: 13px; font-weight: 600; transition: filter .2s, transform .2s, border-color .2s;
+}
+.btn-gold { color: #292316; background: linear-gradient(110deg, #e5c890, #f1dfb9); border: 1px solid #f4dfb3; }
+.btn-gold:hover { filter: brightness(1.08); transform: translateY(-1px); }
+.btn-ghost { border: 1px solid var(--line); color: var(--ink); }
+.btn-ghost:hover { border-color: var(--gold); }
+.big { padding: 14px 22px; font-size: 14px; }
+.cta-row { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 32px; }
+.cta-row.center { justify-content: center; }
 
-<header class="hero" id="top">
-    @if (is_file(public_path('videos/mizan-hero.mp4')))
-        <video class="hero-video" autoplay muted loop playsinline preload="metadata" aria-hidden="true">
-            <source src="{{ asset('videos/mizan-hero.mp4') }}" type="video/mp4">
-        </video>
-    @endif
-    <div class="hero-overlay"></div>
-    <div class="wrap hero-content">
-        <div class="hero-copy">
-            <span class="hero-kicker"><i></i> Accounting, made clear</span>
-            <h1 id="h1">Clear books. Ordered entries. Faster decisions.</h1>
-            <p class="sub">A calmer way to run your finances. Keep sales, expenses, and Jordanian tax in one clear view.</p>
+/* nav */
+.nav {
+    position: fixed; inset: 0 0 auto; z-index: 50; display: flex; align-items: center;
+    justify-content: space-between; padding: 14px clamp(18px, 4vw, 48px);
+    transition: background .3s, border-color .3s; border-bottom: 1px solid transparent;
+}
+.nav.scrolled { background: rgba(9,11,16,.82); backdrop-filter: blur(14px); border-color: var(--line); }
+.brand { display: inline-flex; align-items: center; gap: 10px; color: var(--gold); }
+.brand b { font-size: 30px; font-weight: 800; line-height: 1; }
+.brand span { color: var(--ink); font-size: 15px; letter-spacing: .24em; }
+.nav-links { display: flex; align-items: center; gap: 24px; font-size: 13px; color: #cfcdc8; }
+.nav-links > a:not(.btn-gold):not(.btn-ghost):hover { color: var(--gold); }
+.nav-toggle { display: none; background: none; border: 1px solid var(--line); color: var(--ink); border-radius: 8px; padding: 7px 12px; font: inherit; font-size: 12px; }
 
-            <form class="hero-form" method="POST" action="{{ route('subscribe') }}">
-                @csrf
-                <input type="email" name="email" value="{{ old('email') }}" required placeholder="Your work email" aria-label="Email address">
-                <button class="btn" type="submit">Request a follow-up</button>
-            </form>
-            <div class="ok" role="status">
-                @if (session('ok')) {{ session('ok') }} @endif
-                @error('email') <span class="err">{{ $message }}</span> @enderror
-            </div>
-            <a class="hero-secondary" href="#showcase">Explore the dashboard <span aria-hidden="true">&rarr;</span></a>
-            <p class="hero-note">Made for Jordanian businesses <span>JOD</span><span>16% sales tax</span></p>
-        </div>
+/* hero */
+.hero {
+    position: relative; isolation: hidden; overflow: hidden; min-height: 100svh;
+    display: grid; grid-template-columns: 1.05fr .95fr; gap: 40px; align-items: center;
+    padding: 130px clamp(18px, 6vw, 90px) 80px;
+    background: radial-gradient(ellipse at 50% 0, #24252c 0, transparent 62%), linear-gradient(145deg, #101218, #080a0e);
+}
+.glow { position: absolute; z-index: -1; width: 420px; height: 420px; border-radius: 50%; filter: blur(100px); opacity: .13; }
+.g1 { background: #d6ae67; top: 18%; left: -160px; }
+.g2 { background: #5b6fbb; bottom: 0; right: -140px; }
 
-        <div class="hero-visual" aria-hidden="true">
-            <div class="hero-orbit hero-orbit-one"></div>
-            <div class="hero-orbit hero-orbit-two"></div>
-            <div class="hero-product">
-                <div class="hero-product-top">
-                    <span class="hero-product-brand"><i></i>Mizan</span>
-                    <span class="hero-product-period">This month <b></b></span>
-                </div>
-                <div class="hero-product-body">
-                    <aside class="hero-product-side">
-                        <span class="active"><i></i>Overview</span>
-                        <span><i></i>Sales</span>
-                        <span><i></i>Expenses</span>
-                        <span><i></i>Reports</span>
-                    </aside>
-                    <div class="hero-product-main">
-                        <div class="hero-product-heading"><div><small>MONDAY, NOVEMBER 23</small><h2>Good morning</h2></div><b>+</b></div>
-                        <div class="hero-stats">
-                            <div><small>Total revenue</small><strong>JOD 48,250</strong><em>+12.8%</em></div>
-                            <div><small>Unpaid invoices</small><strong>JOD 6,840</strong><em class="quiet">4 awaiting</em></div>
-                        </div>
-                        <div class="hero-chart">
-                            <div class="hero-chart-head"><div><small>Cash flow</small><strong>JOD 32,480</strong></div><span>Last 7 months</span></div>
-                            <div class="hero-chart-grid">
-                                <span style="--bar:42%"></span><span style="--bar:58%"></span><span style="--bar:48%"></span><span style="--bar:72%"></span><span style="--bar:62%"></span><span style="--bar:86%"></span><span style="--bar:100%"></span>
-                            </div>
-                            <div class="hero-chart-labels"><span>May</span><span>Jun</span><span>Jul</span><span>Aug</span><span>Sep</span><span>Oct</span><span>Nov</span></div>
-                        </div>
-                        <div class="hero-invoices"><span>Recent activity</span><b>INV-1048 <small>Paid</small></b><b>INV-1047 <small>Review</small></b></div>
-                    </div>
-                </div>
-            </div>
-            <div class="hero-float"><span class="hero-float-check">&#10003;</span><span><small>Books are balanced</small><b>Everything looks good</b></span></div>
-        </div>
-    </div>
-</header>
+.card-scene { perspective: 1800px; display: grid; place-items: center; }
+.ledger-card {
+    width: min(100%, 470px); aspect-ratio: 1.58; padding: 26px 28px; border-radius: 24px;
+    border: 1px solid rgba(230,203,149,.28); transform-style: preserve-3d;
+    transition: transform .25s ease-out; will-change: transform;
+    background:
+        radial-gradient(ellipse at 100% 0, rgba(230,203,149,.16), transparent 52%),
+        repeating-linear-gradient(125deg, transparent 0 24px, rgba(255,255,255,.012) 24px 25px),
+        linear-gradient(125deg, #292a2e, #15161a 55%, #202126);
+    box-shadow: 0 40px 90px rgba(0,0,0,.55), inset 0 1px rgba(255,255,255,.09);
+    display: flex; flex-direction: column; animation: float 6s ease-in-out infinite;
+}
+@keyframes float { 50% { translate: 0 -10px; } }
+.lc-top { display: flex; justify-content: space-between; align-items: center; }
+.mini { font-size: 11px; letter-spacing: .18em; font-weight: 700; color: var(--gold); }
+.tag { font-size: 9px; letter-spacing: .16em; padding: 3px 9px; border: 1px solid rgba(230,203,149,.4); border-radius: 99px; color: var(--gold); }
+.lc-chip {
+    width: 44px; height: 34px; border-radius: 7px; border: 1px solid #ba995c; margin-top: 18px;
+    background:
+        linear-gradient(90deg, transparent 32%, #917443 33% 35%, transparent 36% 64%, #917443 65% 67%, transparent 68%),
+        linear-gradient(0deg, transparent 32%, #917443 33% 35%, transparent 36% 64%, #917443 65% 67%, transparent 68%),
+        linear-gradient(125deg, #d4b476, #f0dcad, #b28c4b);
+}
+.lc-label { margin-top: 16px; font-size: 9px; letter-spacing: .2em; color: #96938c; }
+.lc-amount { font-size: clamp(22px, 4vw, 32px); letter-spacing: -.03em; margin-top: 4px; }
+.lc-bars { display: flex; align-items: flex-end; gap: 7px; height: 42px; margin-top: auto; }
+.lc-bars i { flex: 1; height: var(--h); border-radius: 3px 3px 0 0; background: linear-gradient(180deg, var(--gold), rgba(230,203,149,.15)); }
+.lc-foot { display: flex; justify-content: space-between; gap: 10px; margin-top: 14px; padding-top: 12px; border-top: 1px solid rgba(255,255,255,.07); }
+.lc-foot div { display: grid; gap: 3px; }
+.lc-foot span { font-size: 8px; letter-spacing: .15em; color: #96938c; }
+.lc-foot strong { font-size: 10px; letter-spacing: .1em; font-weight: 500; }
 
-<section class="showcase-scroll" id="showcase">
-    <div class="showcase-pin">
-        <div class="stage">
-            <div class="showcase-copy">
-                <span class="tag">Dashboard</span>
-                <h2>Every number, in its place.</h2>
-                <p>Track sales, receivables, and tax in one clear view, then decide what to do next.</p>
-            </div>
-            <div class="dash" id="dash">
-                <div class="bar"><b></b><b></b><b></b></div>
-                <div class="dgrid">
-                    <div class="side"><div class="on">Dashboard</div><div>Sales</div><div>Purchases</div><div>Journal</div><div>Sales tax</div></div>
-                    <div class="kpis">
-                        <div class="kpi"><small>Sales this month</small><h4>JOD 48,250</h4></div>
-                        <div class="kpi"><small>Receivables due</small><h4>JOD 12,400</h4></div>
-                        <div class="kpi"><small>Sales tax 16%</small><h4>JOD 6,120</h4></div>
-                        <div class="chart" id="chart">
-                            @foreach ([40, 62, 48, 80, 58, 92, 70] as $h)
-                                <i style="--h:{{ $h }}%"></i>
-                            @endforeach
-                        </div>
-                    </div>
-                </div>
-            </div>
-        </div>
-    </div>
-</section>
+/* marquee */
+.strip { border-block: 1px solid var(--line); background: #0b0d12; overflow: hidden; }
+.marquee { padding: 18px 0; }
+.track { display: flex; width: max-content; gap: 48px; animation: slide 36s linear infinite; padding-left: 48px; }
+.track span { font-size: 11px; letter-spacing: .22em; color: #8d8b86; white-space: nowrap; }
+.track span::after { content: "◆"; margin-left: 48px; color: var(--gold-deep); }
+@keyframes slide { to { transform: translateX(-50%); } }
 
-<div class="marq" aria-hidden="true">
-    <div>
-        @for ($i = 0; $i < 2; $i++)
-            @foreach ($chips as $chip) <span>{{$chip }}</span> @endforeach
-        @endfor
-    </div>
-</div>
+/* sections */
+.section { padding: clamp(70px, 10vw, 130px) clamp(18px, 6vw, 90px); max-width: 1280px; margin: auto; }
+.section.narrow { max-width: 820px; }
+.head { margin-bottom: 48px; max-width: 720px; }
+.grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
+.tile {
+    padding: 28px; border-radius: 20px; border: 1px solid var(--line);
+    background: linear-gradient(140deg, rgba(255,255,255,.04), rgba(255,255,255,.01));
+    transition: border-color .3s, transform .3s;
+}
+.tile:hover { border-color: rgba(230,203,149,.4); transform: translateY(-4px); }
+.num { display: block; color: var(--gold); font-size: 12px; letter-spacing: .2em; margin-bottom: 36px; }
+.tile p { color: var(--muted); font-size: 14px; margin-top: 10px; }
 
-<section id="features">
-    <div class="wrap">
-        <div class="head rv">
-            <span class="tag">Features</span>
-            <h2>Accounting that is simple, accurate and reliable</h2>
-            <p>Everything your business needs to keep its books clean for auditors and tax authorities.</p>
-        </div>
-        <div class="fgrid">
-            @foreach ($features as $i =>$f)
-                <div class="fc rv" style="--d:{{ ($i % 3) * 0.1 }}s">
-                    <div class="ico"><svg class="icon" aria-hidden="true"><use href="#icon-{{ $f[0] }}"></use></svg></div>
-                    <h3>{{ $f[1] }}</h3>
-                    <p>{{ $f[2] }}</p>
-                </div>
-            @endforeach
-        </div>
-    </div>
-</section>
+.split { display: grid; grid-template-columns: 1fr 1fr; gap: 56px; align-items: start; }
+.split .head { margin: 0; }
+.checks { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.checks li {
+    padding: 16px 18px 16px 46px; position: relative; border: 1px solid var(--line);
+    border-radius: 14px; color: #cfcdc8; font-size: 14px; background: rgba(0,0,0,.18);
+}
+.checks li::before { content: "✓"; position: absolute; left: 18px; color: var(--gold); font-weight: 700; }
+.checks b { color: var(--ink); font-weight: 600; }
 
-<section class="mizan-converge" id="converge">
-    <div class="mizan-converge-pin">
-        <div class="wrap mizan-converge-inner">
-            <span class="tag">Built for precision</span>
-            <div class="mizan-word" id="mizanWord" data-word="MIZAN" aria-label="Mizan"></div>
-            <p class="mizan-converge-sub">Every entry aligns as you scroll—from AI capture to balanced ledgers and aging clarity.</p>
+.steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, 1fr); gap: 18px; }
+.steps li { padding: 26px; border-top: 1px solid rgba(230,203,149,.35); }
+.steps span {
+    display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%;
+    border: 1px solid var(--gold); color: var(--gold); font-size: 13px; margin-bottom: 22px;
+}
+.steps p { color: var(--muted); font-size: 14px; margin-top: 8px; }
 
-            <div class="mizan-pillars" id="mizanPillars">
-                <div class="mizan-pillar">
-                    <span class="mizan-badge">01</span>
-                    <strong>AI Capture</strong>
-                </div>
-                <div class="mizan-pillar">
-                    <span class="mizan-badge">02</span>
-                    <strong>Approval</strong>
-                </div>
-                <div class="mizan-pillar">
-                    <span class="mizan-badge">03</span>
-                    <strong>Journal</strong>
-                </div>
-                <div class="mizan-pillar">
-                    <span class="mizan-badge">04</span>
-                    <strong>Aging</strong>
-                </div>
-            </div>
-        </div>
-    </div>
-</section>
+details { border-bottom: 1px solid var(--line); padding: 20px 0; }
+summary { cursor: pointer; font-size: 17px; list-style: none; display: flex; justify-content: space-between; }
+summary::-webkit-details-marker { display: none; }
+summary::after { content: "+"; color: var(--gold); font-size: 22px; line-height: 1; transition: transform .25s; }
+details[open] summary::after { transform: rotate(45deg); }
+details p { color: var(--muted); font-size: 14px; margin-top: 12px; max-width: 640px; }
 
-<section class="why" id="why">
-    <div class="whyin" id="whyin">
-        <div class="whystick">
-            <div class="wrap">
-                <div class="head"><span class="tag">Why Mizan</span><h2>Controls built in, not left to trust</h2></div>
-                <div class="wcols">
-                    <div class="wtext" id="wt">
-                        <div class="on"><h3>Simple and secure</h3><p>Amounts lock after approval. Any correction needs a written reason and is saved in the audit log.</p></div>
-                        <div><h3>Track, collect, save</h3><p>Follow receivables, partial payments and customer statements from one place.</p></div>
-                    </div>
-                    <div class="wimgs">
-                        <div class="wimg" id="w1">
-                            <span class="pill">Segregation of duties</span>
-                            <h4>Whoever uploads an invoice can't approve it</h4>
-                            <div class="rows"><span>Invoice INV-0042<b>Awaiting approval</b></span><span>Over JOD 5,000<b>Admin only</b></span></div>
-                        </div>
-                        <div class="wimg" id="w2">
-                            <span class="pill">General ledger</span>
-                            <h4>Sequential entries, no gaps</h4>
-                            <div class="rows"><span>JE-0108<b>Posted</b></span><span>Void<b>Reversing entry</b></span></div>
-                        </div>
-                    </div>
-                </div>
-            </div>
-        </div>
-    </div>
-</section>
+.final {
+    text-align: center; margin: 0 clamp(18px, 6vw, 90px) 90px; padding: clamp(50px, 9vw, 100px) 24px;
+    border: 1px solid rgba(230,203,149,.25); border-radius: 28px;
+    background: radial-gradient(ellipse at 50% 0, rgba(230,203,149,.14), transparent 60%), linear-gradient(125deg, #202126, #121317);
+}
+.foot {
+    display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 14px;
+    padding: 28px clamp(18px, 6vw, 90px); border-top: 1px solid var(--line); font-size: 12px; color: #7f8086;
+}
 
-<section id="explore" style="padding:0">
-    <div class="hz" id="hz">
-        <div class="hzs">
-            <div class="wrap" style="width:100%">
-                <div class="head"><span class="tag">Tools</span><h2>Powerful tools for smarter accounting</h2><p>From invoice review to the tax return, everything is ready.</p></div>
-            </div>
-            <div class="track" id="trk">
-                @foreach ($tools as $t)
-                    <div class="hc">
-                        <div><div class="ico"><svg class="icon" aria-hidden="true"><use href="#icon-{{ $t[0] }}"></use></svg></div><h3>{{ $t[1] }}</h3><p>{{$t[2] }}</p></div>
-                        <div class="big">{{ $t[3] }}</div>
-                    </div>
-                @endforeach
-            </div>
-        </div>
-    </div>
-</section>
+/* reveal */
+.reveal { opacity: 0; transform: translateY(26px); transition: opacity .8s ease, transform .8s cubic-bezier(.2,.7,.15,1); }
+.reveal.in { opacity: 1; transform: none; }
 
-<section class="mob">
-    <div class="mobin" id="mobin">
-        <div class="mobs" id="mobs">
-            <div>
-                <h2>Approve invoices from anywhere</h2>
-                <p>Review pending invoices and approve them from your phone, with every step saved in the audit log.</p>
-                <a class="btn" href="{{ route('setup') }}">Try it now</a>
-            </div>
-            <div class="phone" id="ph">
-                <div class="n"></div>
-                <div class="inv"><div><b>INV-0041</b>Al Nour Trading</div><div class="chk">✓</div></div>
-                <div class="inv"><div><b>INV-0042</b>Horizon Co.</div><div class="chk">✓</div></div>
-                <div class="inv"><div><b>INV-0043</b>Pioneers Bookstore</div><div class="chk">✓</div></div>
-            </div>
-        </div>
-    </div>
-</section>
-
-<section id="how">
-    <div class="wrap">
-        <div class="head rv"><span class="tag">How it works</span><h2>Get started in minutes, not weeks</h2></div>
-        <div class="tabs" role="tablist" id="tabs">
-                @foreach ($tabs as $i => $t)
-                <button class="tab" role="tab" aria-selected="{{ $i === 0 ? 'true' : 'false' }}" data-i="{{ $i }}">{{ $t[0] }}</button>
-            @endforeach
-        </div>
-        @foreach ($tabs as $i =>$t)
-            <div class="panel {{ $i === 0 ? 'on' : '' }}" role="tabpanel">
-                <p>{{ $t[1] }}</p>
-                <div class="pv">
-                    @foreach ($t[2] as $r) <span>{{ $r[0] }}<b>{{$r[1] }}</b></span> @endforeach
-                </div>
-            </div>
-        @endforeach
-    </div>
-</section>
-
-<section style="padding-top:20px">
-    <div class="wrap"><div class="head rv"><h2>What users say about Mizan</h2></div></div>
-    <div class="tm">
-        <div class="row">
-            @for ($i = 0; $i < 3; $i++)
-                @foreach ($reviews as $r)
-                    <div class="tc"><em>"{{ $r[0] }}"</em><small>— {{ $r[1] }}</small></div>
-                @endforeach
-            @endfor
-        </div>
-    </div>
-</section>
-
-<div class="cta" id="start">
-    <h2 class="rv">Take control of your company's books today</h2>
-    <p class="rv">Start with Mizan: no paperwork, no complexity.</p>
-    <a class="btn light rv" href="{{ route('setup') }}">Start for free</a>
-    <div class="dash">
-        <div class="bar"><b></b><b></b><b></b></div>
-        <div class="kpis">
-            <div class="kpi"><small>Sales</small><h4>48,250</h4></div>
-            <div class="kpi"><small>Expenses</small><h4>31,900</h4></div>
-            <div class="kpi"><small>Net profit</small><h4>16,350</h4></div>
-        </div><br>
-    </div>
-</div>
-
-<footer>
-    <div class="wrap">
-        <div class="fgr">
-            <div><a class="logo" href="#top"><i></i>Mizan</a><p class="fdesc">Accounting software for small and medium businesses in Jordan.</p></div>
-            <div><h4>Company</h4><a href="#features">Features</a><a href="#why">Why Mizan</a><a href="#explore">Tools</a></div>
-            <div><h4>Contact</h4><a href="mailto:raghadshinn1312@gmail.com">Email</a><a href="https://github.com/raghadshinn1">GitHub</a></div>
-        </div>
-        <div class="cp">© {{ date('Y') }} Mizan. All rights reserved.</div>
-    </div>
-</footer>
-@endsection
+/* responsive */
+@media (max-width: 960px) {
+    .hero { grid-template-columns: 1fr; padding-top: 110px; text-align: left; }
+    .grid { grid-template-columns: 1fr 1fr; }
+    .split { grid-template-columns: 1fr; gap: 32px; }
+    .steps { grid-template-columns: 1fr 1fr; }
+}
+@media (max-width: 720px) {
+    .nav-toggle { display: block; }
+    .nav-links {
+        position: absolute; top: 100%; left: 12px; right: 12px; flex-direction: column; align-items: stretch;
+        gap: 4px; padding: 14px; border: 1px solid var(--line); border-radius: 16px;
+        background: rgba(12,14,19,.97); display: none;
+    }
+    .nav-links.open { display: flex; }
+    .nav-links a { padding: 10px 8px; }
+    .nav-links .btn-gold, .nav-links .btn-ghost { justify-content: center; }
+    .grid, .steps { grid-template-columns: 1fr; }
+}
+@media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+    .reveal { opacity: 1; transform: none; }
+}
