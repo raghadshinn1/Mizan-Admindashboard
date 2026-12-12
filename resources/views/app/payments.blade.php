@@ -12,7 +12,6 @@
 @endif
 
 @if (auth()->user()->role !== 'viewer')
-<button class="btn" type="button" data-modal-open="paymentCreateModal" aria-haspopup="dialog" aria-controls="paymentCreateModal">+ Record payment</button>
 <dialog class="workspace-modal" id="paymentCreateModal" aria-labelledby="paymentCreateTitle" @if ($errors->any()) data-modal-autoshow @endif>
     <div class="workspace-modal__surface">
     <header class="workspace-modal__header">
@@ -65,9 +64,14 @@
 </dialog>
 @endif
 
-<div class="tabs" data-tabs>
-    <button class="on" type="button" data-t="pay">Payments</button>
-    <button type="button" data-t="bank">Bank accounts</button>
+<div class="workspace-toolbar">
+    @if (auth()->user()->role !== 'viewer')
+        <button class="btn" type="button" data-modal-open="paymentCreateModal" aria-haspopup="dialog" aria-controls="paymentCreateModal">+ Record payment</button>
+    @endif
+    <div class="tabs" data-tabs>
+        <button class="on" type="button" data-t="pay">Payments</button>
+        <button type="button" data-t="bank">Bank accounts</button>
+    </div>
 </div>
 
 <div class="pane on" data-p="pay">

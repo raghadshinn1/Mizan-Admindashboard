@@ -13,7 +13,6 @@
 @endif
 
 @if (auth()->user()->role !== 'viewer')
-<button class="btn" type="button" data-modal-open="billCreateModal" aria-haspopup="dialog" aria-controls="billCreateModal">+ New supplier bill</button>
 <dialog class="workspace-modal workspace-modal--wide" id="billCreateModal" aria-labelledby="billCreateTitle" @if ($errors->any() && old('kind') !== 'expense') data-modal-autoshow @endif>
     <div class="workspace-modal__surface">
         <header class="workspace-modal__header">
@@ -99,9 +98,14 @@
 </dialog>
 @endif
 
-<div class="tabs" data-tabs>
-    <button class="on" type="button" data-t="bills">Bills</button>
-    <button type="button" data-t="exp">Expenses</button>
+<div class="workspace-toolbar">
+    @if (auth()->user()->role !== 'viewer')
+        <button class="btn" type="button" data-modal-open="billCreateModal" aria-haspopup="dialog" aria-controls="billCreateModal">+ New supplier bill</button>
+    @endif
+    <div class="tabs" data-tabs>
+        <button class="on" type="button" data-t="bills">Bills</button>
+        <button type="button" data-t="exp">Expenses</button>
+    </div>
 </div>
 
 <div class="pane on" data-p="bills">

@@ -12,7 +12,6 @@
 @endif
 
 @if (auth()->user()->role !== 'viewer')
-<button class="btn" type="button" data-modal-open="journalCreateModal" aria-haspopup="dialog" aria-controls="journalCreateModal">+ Manual journal entry</button>
 <dialog class="workspace-modal" id="journalCreateModal" aria-labelledby="journalCreateTitle" @if ($errors->any()) data-modal-autoshow @endif>
     <div class="workspace-modal__surface">
     <header class="workspace-modal__header">
@@ -62,9 +61,14 @@
 </dialog>
 @endif
 
-<div class="tabs" data-tabs>
-    <button class="on" type="button" data-t="je">Journal</button>
-    <button type="button" data-t="coa">Chart of accounts</button>
+<div class="accounting-toolbar">
+    @if (auth()->user()->role !== 'viewer')
+        <button class="btn" type="button" data-modal-open="journalCreateModal" aria-haspopup="dialog" aria-controls="journalCreateModal">+ Manual journal entry</button>
+    @endif
+    <div class="tabs" data-tabs>
+        <button class="on" type="button" data-t="je">Journal</button>
+        <button type="button" data-t="coa">Chart of accounts</button>
+    </div>
 </div>
 
 <div class="pane on" data-p="je">

@@ -12,7 +12,6 @@
 @endif
 
 @if (auth()->user()->role !== 'viewer')
-<button class="btn" type="button" data-modal-open="contactCreateModal" aria-haspopup="dialog" aria-controls="contactCreateModal">+ New contact</button>
 <dialog class="workspace-modal" id="contactCreateModal" aria-labelledby="contactCreateTitle" @if ($errors->any()) data-modal-autoshow @endif>
     <div class="workspace-modal__surface">
         <header class="workspace-modal__header">
@@ -38,9 +37,14 @@
 </dialog>
 @endif
 
-<div class="tabs" data-tabs>
-    <button class="on" type="button" data-t="cust">Customers</button>
-    <button type="button" data-t="supp">Suppliers</button>
+<div class="workspace-toolbar">
+    @if (auth()->user()->role !== 'viewer')
+        <button class="btn" type="button" data-modal-open="contactCreateModal" aria-haspopup="dialog" aria-controls="contactCreateModal">+ New contact</button>
+    @endif
+    <div class="tabs" data-tabs>
+        <button class="on" type="button" data-t="cust">Customers</button>
+        <button type="button" data-t="supp">Suppliers</button>
+    </div>
 </div>
 
 @foreach (['cust' => ['customer', 'Customers'], 'supp' => ['supplier', 'Suppliers']] as $tab => [$type, $label])

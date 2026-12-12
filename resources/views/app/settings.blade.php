@@ -11,14 +11,18 @@
     <p class="flash-error" role="alert">{{ $errors->first() }}</p>
 @endif
 
-<div class="tabs" data-tabs>
-    <button class="on" type="button" data-t="users">Users & roles</button>
-    <button type="button" data-t="profile">Company profile</button>
-    <button type="button" data-t="audit">Audit log</button>
+<div class="workspace-toolbar">
+    <div class="tabs" data-tabs>
+        <button class="on" type="button" data-t="users">Users & roles</button>
+        <button type="button" data-t="profile">Company profile</button>
+        <button type="button" data-t="audit">Audit log</button>
+    </div>
+    @if (auth()->user()->role === 'admin')
+        <button class="btn" type="button" data-modal-open="userCreateModal" aria-haspopup="dialog" aria-controls="userCreateModal">+ Add user</button>
+    @endif
 </div>
 
 <div class="pane on" data-p="users">
-    <button class="btn" type="button" data-modal-open="userCreateModal" aria-haspopup="dialog" aria-controls="userCreateModal">+ Add user</button>
     <dialog class="workspace-modal" id="userCreateModal" aria-labelledby="userCreateTitle" @if (old('role') !== null) data-modal-autoshow @endif>
         <div class="workspace-modal__surface">
         <header class="workspace-modal__header">

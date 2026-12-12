@@ -13,7 +13,6 @@
 @endif
 
 @if (auth()->user()->role !== 'viewer')
-<button class="btn" type="button" data-modal-open="invoiceCreateModal" aria-haspopup="dialog" aria-controls="invoiceCreateModal">+ New invoice</button>
 <dialog class="workspace-modal workspace-modal--wide" id="invoiceCreateModal" aria-labelledby="invoiceCreateTitle" @if ($errors->any()) data-modal-autoshow @endif>
     <div class="workspace-modal__surface">
         <header class="workspace-modal__header">
@@ -99,9 +98,14 @@
 </dialog>
 @endif
 
-<div class="tabs" data-tabs>
-    <button class="on" type="button" data-t="inv">Invoices</button>
-    <button type="button" data-t="cn">Credit notes</button>
+<div class="workspace-toolbar">
+    @if (auth()->user()->role !== 'viewer')
+        <button class="btn" type="button" data-modal-open="invoiceCreateModal" aria-haspopup="dialog" aria-controls="invoiceCreateModal">+ New invoice</button>
+    @endif
+    <div class="tabs" data-tabs>
+        <button class="on" type="button" data-t="inv">Invoices</button>
+        <button type="button" data-t="cn">Credit notes</button>
+    </div>
 </div>
 
 <div class="pane on" data-p="inv">
