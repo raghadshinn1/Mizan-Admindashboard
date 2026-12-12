@@ -38,6 +38,9 @@ class Invoice extends Model
         'voided_by',
         'voided_at',
         'created_at',
+        'file_hash',
+        'risk_score',
+        'risk_flags',
     ];
 
     protected function casts(): array
@@ -51,6 +54,7 @@ class Invoice extends Model
             'approved_at' => 'datetime',
             'voided_at' => 'datetime',
             'created_at' => 'datetime',
+            'risk_flags' => 'array',
         ];
     }
 
