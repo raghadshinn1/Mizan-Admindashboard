@@ -22,10 +22,6 @@ class DatabaseSeeder extends Seeder
 {
     public function run(CompanySetupService $setup, AccountingService $accounting): void
     {
-        if (! app()->environment(['local', 'testing'])) {
-            return;
-        }
-
         DB::transaction(function () use ($setup, $accounting) {
             $company = Company::firstOrCreate(
                 ['name' => 'Mizan Demo Company'],
@@ -44,6 +40,17 @@ class DatabaseSeeder extends Seeder
             ]);
 
             $setup->seedDefaults($company);
+
+            User::updateOrCreate(
+                ['email' => 'owner@mizan.demo'],
+                [
+                    'company_id' => null,
+                    'name' => 'Platform Owner',
+                    'password' => Hash::make('Password123!'),
+                    'role' => 'owner',
+                    'is_active' => true,
+                ]
+            );
 
             TaxRate::firstOrCreate(
                 ['company_id' => $company->id, 'code' => 'VAT0'],

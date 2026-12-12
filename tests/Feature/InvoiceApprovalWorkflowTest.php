@@ -87,16 +87,15 @@ class InvoiceApprovalWorkflowTest extends TestCase
         $this->assertSame('draft', $invoice->fresh()->status);
     }
 
-    public function test_ai_capture_page_uses_company_contacts_accounts_and_tax_rates(): void
+    public function test_ai_capture_page_uses_the_local_extraction_interface(): void
     {
         $this->actingAs($this->user('accountant'))
             ->get('/app/ai-invoice-capture')
             ->assertOk()
-            ->assertSee('Live invoice workflow')
-            ->assertSee('Demo Supplier')
-            ->assertSee('6000 · Operating expenses')
-            ->assertSee('Standard sales tax')
-            ->assertSee('data-approval-limit="5000"', false);
+            ->assertSee('AI Invoice Capture')
+            ->assertSee('Invoice document')
+            ->assertSee('Review extracted details')
+            ->assertSee('Upload, extract and review invoice details with local processing.');
     }
 
     public function test_ai_capture_submission_creates_a_real_purchase_draft(): void

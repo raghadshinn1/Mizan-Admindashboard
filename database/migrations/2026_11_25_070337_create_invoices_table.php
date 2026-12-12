@@ -21,6 +21,8 @@ return new class extends Migration
             $table->foreignId('related_invoice_id')->nullable()->constrained('invoices')->name('fk_inv_related');
             $table->foreignId('contact_id')->index('ix_inv_contact')->constrained('contacts')->name('fk_inv_contact');
             $table->string('number', 40)->nullable();
+            $table->string('supplier_invoice_number', 60)->nullable();
+            $table->string('attachment_path', 255)->nullable();
             $table->date('issue_date');
             $table->date('due_date');
             $table->decimal('subtotal', 15, 3)->default(0);

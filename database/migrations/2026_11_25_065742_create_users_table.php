@@ -14,11 +14,11 @@ return new class extends Migration
             $table->collation = 'utf8mb4_unicode_ci';
 
             $table->id();
-            $table->foreignId('company_id')->constrained('companies')->name('fk_users_company');
+            $table->foreignId('company_id')->nullable()->constrained('companies')->name('fk_users_company');
             $table->string('name', 120);
             $table->string('email', 190)->unique('uq_users_email');
             $table->string('password', 255);
-            $table->enum('role', ['admin', 'accountant', 'viewer'])->default('accountant');
+            $table->string('role')->default('accountant');
             $table->boolean('is_active')->default(true);
             $table->rememberToken();
             $table->timestamp('created_at')->nullable()->useCurrent();
