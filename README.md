@@ -1,100 +1,74 @@
-# Mizan
+# Mizan — Accounting & Cash-Flow Workspace
 
-Mizan is a Laravel accounting workspace for small businesses. It supports company-scoped users, supplier and customer invoices, approval workflows, journal entries, payments, VAT reporting, and an append-only audit trail.
+Mizan is a Laravel 12 / PHP 8.2+ multi-company accounting application for small and medium businesses. It uses server-side authorization, company-scoped records, double-entry journals, fiscal periods, audit logging, and JOD as the default company currency.
+
 ## Requirements
 
-- PHP 8.2 or newer with the extensions required by Laravel
-- Composer
-- Node.js and npm
-- SQLite for a local setup, or a supported MySQL database
-## Local setup
+- PHP 8.2 or newer with `ctype`, `curl`, `dom`, `fileinfo`, `filter`, `hash`, `mbstring`, `openssl`, `pdo`, `pdo_sqlite` (or `pdo_mysql`), `session`, `tokenizer`, `xml`, and `xmlwriter` enabled.
+- Composer 2
+- Node.js 20+ and npm
+- MySQL 8+ for production (SQLite is supported for local evaluation)
 
-From the project directory in PowerShell:
+## First-time setup
 
-```powershell
+```bash
+cp .env.example .env
 composer install
-Copy-Item .env.example .env
 php artisan key:generate
+# Configure DB_* and MAIL_* in .env before migrating.
 php artisan migrate --seed
 npm install
 npm run build
-php artisan owner:create
 php artisan serve
 ```
 
-The seeder creates demo companies and users only in `local` or `testing` environments. Use `php artisan owner:create` to create the platform owner account, then sign in through `/admin`. The owner dashboard is available at `/owner/dashboard`.
+Open `/setup` only for the first account/company setup. Once the first user exists, setup is closed. Company administrators sign in at `/admin`; accountants and auditors use `/login`. Platform Owner accounts use `/admin` and are created only through a trusted, controlled deployment process—not public registration.
 
-For AI invoice extraction, configure the Gemini API key and model names in the local environment using the `GEMINI_API_KEY`, `GEMINI_MODEL`, and `GEMINI_FALLBACK_MODEL` settings. Never commit or distribute `.env`.
+For a local SQLite database, create `database/database.sqlite` and set `DB_CONNECTION=sqlite` in `.env`. For MySQL, set the host, database, username, and password, then run migrations.
 
-## Invoice approval
+## Main roles
 
-Invoices are saved as drafts and must be approved by a different user than the creator. Accountants may approve invoices at or below their company's approval limit. Invoices above that limit require a company admin. Approval posts a balanced journal entry; voiding an unpaid posted invoice creates a reversing entry and requires a reason.
+- **Platform Owner (`owner`)**: platform-wide company and administrator oversight. It is separate from a Company Admin.
+- **Company Admin (`admin`)**: manages one company, users, company settings, approval limits, and fiscal periods.
+- **Accountant (`accountant`)**: enters and reviews accounting transactions within the company's approval authority.
+- **Financial Auditor (`viewer`)**: read-only access.
 
-## Tests
+## Accounting controls in the current source
 
-```powershell
+- Company-scoped invoices, contacts, payments, accounts, bank accounts, journals, and fiscal periods.
+- Invoice drafts and approval-to-post workflow. Approval authority uses each company's `approval_limit` (default JOD 5,000). Invoices above the configured limit require a Company Admin; invoices at or below it may be approved by an Accountant or Admin. A creator cannot approve their own invoice.
+- Posting creates a balanced journal entry; journal numbers are allocated server-side within a database transaction.
+- Fiscal-period checks prevent posting into a closed period.
+- Audit records are hash-chained and include before/after snapshots for recorded operations.
+- Profile name/email/password changes are available from Settings. Password changes require the current password.
+- Posted open invoices without posted payments can be voided by a Company Admin through a reversing journal entry. The reversal is recorded as a new posted journal; original ledger rows are not overwritten.
+- Custom 403, 404, 419, and 500 error screens.
+
+## AI Invoice Capture
+
+The AI capture service is configured through the application service settings. Configure the provider API key in the environment; never commit keys to source control. Extracted fields must be reviewed by a human before they are used in the accounting workflow. AI output is not a posted accounting record by itself.
+
+## Production security checklist
+
+1. Set `APP_ENV=production`, `APP_DEBUG=false`, and a valid HTTPS `APP_URL`.
+2. Generate a unique `APP_KEY` and store secrets in the hosting provider's secret manager.
+3. Configure a real mail transport and test password-reset / notification delivery before enabling those flows.
+4. Use MySQL/PostgreSQL with backups, least-privilege DB credentials, TLS, and monitored restore tests.
+5. Run `composer install --no-dev --optimize-autoloader`, `php artisan config:cache`, `php artisan route:cache`, `php artisan view:cache`, and `npm run build` during deployment.
+6. Keep `.env`, `.git`, `vendor`, `node_modules`, local SQLite databases, logs, and uploaded private documents out of public releases and source archives.
+7. Restrict access to private invoice attachments and verify authorization on every download.
+8. Configure queue workers, scheduled tasks, storage links, backups, monitoring, and log rotation.
+9. Review company data isolation, approval permissions, audit-chain verification, VAT treatment, and local statutory requirements with an accountant before production use.
+
+## Important implementation boundary
+
+This repository is an application project, not a certified accounting product. Some workflows require further implementation and acceptance testing before production: full expense management and receipt enforcement, bank-statement import and reconciliation, invoice edit/detail/print/PDF lifecycle, full credit/debit note posting, complete customer/supplier statements and aging reports, password-reset email delivery, and a comprehensive automated security/accounting test suite. Do not represent these as production-ready until implemented and tested against the target database engine.
+
+## Useful commands
+
+```bash
+php artisan route:list
+php artisan migrate:status
 php artisan test
+npm run build
 ```
-
-## Delivery hygiene
-
-Do not include `.env`, SQLite database files, application logs, `vendor`, `node_modules`, or compiled local artifacts in a delivery archive. Start from tracked source files and provide environment-specific credentials and API keys out of band. Set `APP_DEBUG=false` in any shared or deployed environment.
-<p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400" alt="Laravel Logo"></a></p>
-
-<p align="center">
-<a href="https://github.com/laravel/framework/actions"><img src="https://github.com/laravel/framework/workflows/tests/badge.svg" alt="Build Status"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/dt/laravel/framework" alt="Total Downloads"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/v/laravel/framework" alt="Latest Stable Version"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/l/laravel/framework" alt="License"></a>
-</p>
-
-## About Laravel
-
-Laravel is a web application framework with expressive, elegant syntax. We believe development must be an enjoyable and creative experience to be truly fulfilling. Laravel takes the pain out of development by easing common tasks used in many web projects, such as:
-
-- [Simple, fast routing engine](https://laravel.com/docs/routing).
-- [Powerful dependency injection container](https://laravel.com/docs/container).
-- Multiple back-ends for [session](https://laravel.com/docs/session) and [cache](https://laravel.com/docs/cache) storage.
-- Expressive, intuitive [database ORM](https://laravel.com/docs/eloquent).
-- Database agnostic [schema migrations](https://laravel.com/docs/migrations).
-- [Robust background job processing](https://laravel.com/docs/queues).
-- [Real-time event broadcasting](https://laravel.com/docs/broadcasting).
-
-Laravel is accessible, powerful, and provides tools required for large, robust applications.
-
-## Learning Laravel
-
-Laravel has the most extensive and thorough [documentation](https://laravel.com/docs) and video tutorial library of all modern web application frameworks, making it a breeze to get started with the framework. You can also check out [Laravel Learn](https://laravel.com/learn), where you will be guided through building a modern Laravel application.
-
-If you don't feel like reading, [Laracasts](https://laracasts.com) can help. Laracasts contains thousands of video tutorials on a range of topics including Laravel, modern PHP, unit testing, and JavaScript. Boost your skills by digging into our comprehensive video library.
-
-## Laravel Sponsors
-
-We would like to extend our thanks to the following sponsors for funding Laravel development. If you are interested in becoming a sponsor, please visit the [Laravel Partners program](https://partners.laravel.com).
-
-### Premium Partners
-
-- **[Vehikl](https://vehikl.com)**
-- **[Tighten Co.](https://tighten.co)**
-- **[Kirschbaum Development Group](https://kirschbaumdevelopment.com)**
-- **[64 Robots](https://64robots.com)**
-- **[Curotec](https://www.curotec.com/services/technologies/laravel)**
-- **[DevSquad](https://devsquad.com/hire-laravel-developers)**
-- **[Redberry](https://redberry.international/laravel-development)**
-- **[Active Logic](https://activelogic.com)**
-
-## Contributing
-
-Thank you for considering contributing to the Laravel framework! The contribution guide can be found in the [Laravel documentation](https://laravel.com/docs/contributions).
-
-## Code of Conduct
-
-In order to ensure that the Laravel community is welcoming to all, please review and abide by the [Code of Conduct](https://laravel.com/docs/contributions#code-of-conduct).
-
-## Security Vulnerabilities
-
-If you discover a security vulnerability within Laravel, please send an e-mail to Taylor Otwell via [taylor@laravel.com](mailto:taylor@laravel.com). All security vulnerabilities will be promptly addressed.
-
-## License
-
-The Laravel framework is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
