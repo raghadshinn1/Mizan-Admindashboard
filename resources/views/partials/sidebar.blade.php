@@ -4,7 +4,6 @@
         $groups = ['Platform' => [['owner.dashboard', 'Company admins', 'users']]];
     } else {
     $transactions = [['sales', 'Sales', 'receipt'], ['purchases', 'Purchases', 'shopping-cart']];
-    $transactions[] = ['expenses', 'Expenses', 'receipt'];
     if ($role !== 'viewer') {
         $transactions[] = ['ai-capture', 'AI Invoice Capture', 'sparkles'];
     }

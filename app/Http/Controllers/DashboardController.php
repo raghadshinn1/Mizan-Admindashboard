@@ -14,11 +14,20 @@ class DashboardController extends Controller
 {
     public function index(Request $request)
     {
-        $companies = Company::orderBy('name')->get([
-            'id',
-            'name',
-            'currency_code',
-        ]);
+        $user = $request->user();
+
+        if (! $user->isOwner() && ! $user->company_id) {
+            abort(403, 'User is not associated with a company');
+        }
+
+        $companies = Company::query()
+            ->when(! $user->isOwner(), fn ($query) => $query->whereKey($user->company_id))
+            ->orderBy('name')
+            ->get([
+                'id',
+                'name',
+                'currency_code',
+            ]);
 
         if ($companies->isEmpty()) {
             return view('dashboard', [
@@ -363,6 +372,12 @@ class DashboardController extends Controller
         $validated = $request->validate([
             'company_id' => ['required', 'integer', 'exists:companies,id'],
         ]);
+
+        $user = $request->user();
+
+        if (! $user->isOwner() && (int) $validated['company_id'] !== (int) $user->company_id) {
+            abort(403, 'Access to another company is not allowed');
+        }
 
         $request->session()->put(
             'dashboard_company_id',

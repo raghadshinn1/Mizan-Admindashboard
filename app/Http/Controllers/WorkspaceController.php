@@ -20,17 +20,14 @@ use App\Models\User;
 use App\Services\AccountingService;
 use App\Services\AuditTrailService;
 use Carbon\Carbon;
-use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Storage;
-use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Password;
 use Illuminate\View\View;
-use Throwable;
 
 class WorkspaceController extends Controller
 {
@@ -340,91 +337,9 @@ class WorkspaceController extends Controller
         return redirect()->route('contacts')->with('status', 'Contact created.');
     }
 
-    public function updateContact(Request $request, Contact $contact, AuditTrailService $audit): RedirectResponse
-    {
-        $this->requireAccountant();
-        $companyId = (int) $request->user()->company_id;
-        abort_unless((int) $contact->company_id === $companyId, 404);
-        $data = $request->validate([
-            'type' => ['required', Rule::in(['customer', 'supplier', 'both'])],
-            'name' => ['required', 'string', 'max:150'],
-            'tax_number' => ['nullable', 'string', 'max:20'],
-            'phone' => ['nullable', 'string', 'max:30'],
-            'email' => ['nullable', 'email', 'max:190'],
-        ]);
-
-        DB::transaction(function () use ($contact, $companyId, $data, $audit): void {
-            $lockedContact = Contact::query()->where('company_id', $companyId)->lockForUpdate()->findOrFail($contact->id);
-            if ($lockedContact->type !== $data['type'] && ($lockedContact->invoices()->exists() || $lockedContact->payments()->exists())) {
-                throw \Illuminate\Validation\ValidationException::withMessages([
-                    'type' => 'A contact type cannot change after it is used in invoices or payments.',
-                ]);
-            }
-            $oldData = $lockedContact->only(['type', 'name', 'tax_number', 'phone', 'email']);
-            $lockedContact->update($data);
-            $audit->record($companyId, 'contacts', $lockedContact->id, 'updated', $oldData, $data);
-        });
-
-        return redirect()->route('contacts')->with('status', 'Contact updated.');
-    }
-
-    public function updateContactStatus(Request $request, Contact $contact, AuditTrailService $audit): RedirectResponse
-    {
-        $this->requireAdmin();
-        $companyId = (int) $request->user()->company_id;
-        abort_unless((int) $contact->company_id === $companyId, 404);
-        $data = $request->validate(['is_active' => ['required', 'boolean']]);
-
-        DB::transaction(function () use ($contact, $companyId, $data, $audit): void {
-            $lockedContact = Contact::query()->where('company_id', $companyId)->lockForUpdate()->findOrFail($contact->id);
-            $oldData = ['is_active' => $lockedContact->is_active];
-            $lockedContact->update(['is_active' => $data['is_active']]);
-            $audit->record($companyId, 'contacts', $lockedContact->id, 'updated', $oldData, [
-                'is_active' => $lockedContact->is_active,
-            ]);
-        });
-
-        return redirect()->route('contacts')->with('status', 'Contact status updated.');
-    }
-
     public function sales(): View
     {
         return $this->invoiceList('sales');
-    }
-
-    public function aiInvoiceCapture(): View
-    {
-        $companyId = (int) auth()->user()->company_id;
-
-        return view('app.ai-invoice-capture', [
-            'company' => Company::query()->findOrFail($companyId),
-            'contacts' => Contact::query()
-                ->where('company_id', $companyId)
-                ->whereIn('type', ['supplier', 'both'])
-                ->where('is_active', true)
-                ->orderBy('name')
-                ->get(['id', 'name']),
-            'invoiceAccounts' => Account::query()
-                ->where('company_id', $companyId)
-                ->where('type', 'expense')
-                ->where('is_active', true)
-                ->where('is_postable', true)
-                ->orderBy('code')
-                ->get(['id', 'code', 'name']),
-            'taxRates' => TaxRate::query()
-                ->where('company_id', $companyId)
-                ->orderBy('rate')
-                ->get(['id', 'code', 'name', 'rate']),
-            'invoices' => Invoice::query()
-                ->with(['contact:id,name', 'createdBy:id,name', 'journalEntry:id,entry_number'])
-                ->where('company_id', $companyId)
-                ->where('type', 'purchase')
-                ->orderByDesc('id')
-                ->limit(50)
-                ->get(),
-            'currency' => Company::query()->whereKey($companyId)->value('currency_code') ?? 'JOD',
-            'approvalLimit' => (float) Company::query()->whereKey($companyId)->value('approval_limit'),
-        ]);
     }
 
     public function purchases(): View
@@ -445,26 +360,6 @@ class WorkspaceController extends Controller
         return $view;
     }
 
-    public function expenses(): View
-    {
-        $companyId = (int) auth()->user()->company_id;
-
-        return view('app.expenses', [
-            'expenses' => Payment::query()
-                ->with(['account:id,name', 'bankAccount:id,name', 'journalEntry:id,entry_number'])
-                ->where('company_id', $companyId)
-                ->where('kind', 'expense')
-                ->orderByDesc('tx_date')
-                ->orderByDesc('id')
-                ->get(),
-            'bankAccounts' => BankAccount::query()->where('company_id', $companyId)->orderBy('name')->get(['id', 'name']),
-            'contacts' => Contact::query()->where('company_id', $companyId)->whereIn('type', ['supplier', 'both'])
-                ->where('is_active', true)->orderBy('name')->get(['id', 'name']),
-            'currency' => Company::query()->whereKey($companyId)->value('currency_code') ?? 'JOD',
-            'receiptThreshold' => (float) Company::query()->whereKey($companyId)->value('receipt_threshold'),
-        ]);
-    }
-
     private function invoiceList(string $type): View
     {
         $companyId = (int) auth()->user()->company_id;
@@ -475,7 +370,6 @@ class WorkspaceController extends Controller
                 ->with([
                     'contact:id,name',
                     'journalEntry:id,entry_number',
-                    'relatedInvoice:id,number',
                     'payments:id,invoice_id,kind,status,amount',
                 ])
                 ->where('company_id', $companyId)
@@ -501,7 +395,7 @@ class WorkspaceController extends Controller
                 ->orderBy('code')
                 ->get(['id', 'code', 'name']),
             'currency' => Company::query()->whereKey($companyId)->value('currency_code') ?? 'JOD',
-            'approvalLimit' => (float) Company::query()->whereKey($companyId)->value('approval_limit'),
+            'approvalLimit' => (float) (Company::query()->whereKey($companyId)->value('approval_limit') ?? 5000),
         ]);
     }
 
@@ -518,7 +412,7 @@ class WorkspaceController extends Controller
         Request $request,
         AccountingService $accounting,
         AuditTrailService $audit
-    ): RedirectResponse|JsonResponse {
+    ) {
         $this->requireAccountant();
         $companyId = (int) auth()->user()->company_id;
         $type = $request->input('type');
@@ -528,10 +422,10 @@ class WorkspaceController extends Controller
         $data = $request->validate([
             'contact_id' => ['required', 'integer'],
             'supplier_invoice_number' => ['nullable', 'string', 'max:60'],
-            'source' => ['nullable', Rule::in(['ai_capture'])],
-            'invoice_file' => [Rule::requiredIf($request->input('source') === 'ai_capture'), 'nullable', 'file', 'mimes:jpg,jpeg,png,webp,pdf', 'max:5120'],
             'issue_date' => ['required', 'date'],
             'due_date' => ['required', 'date', 'after_or_equal:issue_date'],
+            'source' => ['nullable', Rule::in(['ai_capture'])],
+            'invoice_file' => [Rule::requiredIf($request->input('source') === 'ai_capture'), 'nullable', 'file', 'mimes:pdf,jpg,jpeg,png,webp', 'max:10240'],
             'lines' => ['required', 'array', 'min:1', 'max:30'],
             'lines.*.account_id' => [
                 'required',
@@ -607,11 +501,12 @@ class WorkspaceController extends Controller
             ]);
         }
         $user = $request->user();
+        $attachmentPath = null;
+        if ($request->hasFile('invoice_file')) {
+            $attachmentPath = $request->file('invoice_file')->store('private/invoices', 'local');
+        }
 
-        $storedInvoicePath = null;
-
-        try {
-        DB::transaction(function () use ($companyId, $type, $data, $accounting, $audit, $invoiceLines, $subtotal, $taxTotal, $total, $user, &$storedInvoicePath) {
+        DB::transaction(function () use ($companyId, $type, $data, $accounting, $audit, $invoiceLines, $subtotal, $taxTotal, $total, $user, $attachmentPath) {
             $number = $accounting->nextNumber(
                 $companyId,
                 $type === 'sales' ? 'SALE' : 'PURCH',
@@ -626,23 +521,16 @@ class WorkspaceController extends Controller
                 'contact_id' => $data['contact_id'],
                 'number' => $number,
                 'supplier_invoice_number' => $data['supplier_invoice_number'] ?? null,
-                'attachment_path' => null,
                 'issue_date' => $data['issue_date'],
                 'due_date' => $data['due_date'],
                 'subtotal' => $subtotal,
                 'tax_total' => $taxTotal,
                 'total' => $total,
                 'status' => 'draft',
+                'attachment_path' => $attachmentPath,
                 'created_by' => $user->id,
                 'created_at' => now(),
             ]);
-            if (isset($data['invoice_file'])) {
-                $storedInvoicePath = $data['invoice_file']->store("invoices/{$companyId}", 'local');
-                if (! $storedInvoicePath) {
-                    throw new \RuntimeException('The invoice attachment could not be stored.');
-                }
-                $invoice->update(['attachment_path' => $storedInvoicePath]);
-            }
             foreach ($invoiceLines as $line) {
                 InvoiceLine::create([
                     'invoice_id' => $invoice->id,
@@ -656,7 +544,7 @@ class WorkspaceController extends Controller
             }
 
             $audit->record($companyId, 'invoices', $invoice->id, 'created', null, $invoice->only([
-                'number', 'supplier_invoice_number', 'attachment_path', 'type', 'contact_id', 'subtotal', 'tax_total', 'total', 'status',
+                'number', 'type', 'contact_id', 'subtotal', 'tax_total', 'total', 'status',
             ]) + [
                 'lines' => array_map(static fn (array $line) => [
                     'account_id' => $line['account_id'],
@@ -670,24 +558,192 @@ class WorkspaceController extends Controller
                 ], $invoiceLines),
             ]);
         });
-        } catch (Throwable $exception) {
-            if ($storedInvoicePath) {
-                Storage::disk('local')->delete($storedInvoicePath);
-            }
 
-            throw $exception;
+        if ($request->expectsJson()) {
+            return response()->json([
+                'ok' => true,
+                'redirect' => route($type === 'purchase' ? 'ai-capture' : 'sales'),
+            ], 201);
         }
 
-        if (($data['source'] ?? null) === 'ai_capture' && $request->expectsJson()) {
-            return response()->json(['ok' => true, 'redirect' => route('ai-capture')], 201);
-        }
-
-        $destination = ($data['source'] ?? null) === 'ai_capture'
-            ? 'ai-capture'
-            : ($type === 'sales' ? 'sales' : 'purchases');
-
-        return redirect()->route($destination)
+        return redirect()->route($type === 'sales' ? 'sales' : 'purchases')
             ->with('status', 'Invoice saved as a draft.');
+    }
+
+    public function showInvoice(Invoice $invoice): View
+    {
+        $companyId = (int) auth()->user()->company_id;
+        abort_unless((int) $invoice->company_id === $companyId, 404);
+
+        return view('app.invoice-show', [
+            'invoice' => $invoice->load(['contact', 'lines.account', 'lines.taxRate', 'journalEntry', 'payments']),
+            'currency' => Company::query()->whereKey($companyId)->value('currency_code') ?? 'JOD',
+        ]);
+    }
+
+    public function editInvoice(Invoice $invoice): RedirectResponse
+    {
+        return redirect()->route('invoices.show', $invoice);
+    }
+
+    public function updateDraftInvoice(Request $request, Invoice $invoice, AuditTrailService $audit): RedirectResponse
+    {
+        $this->requireAccountant();
+        $companyId = (int) auth()->user()->company_id;
+        abort_unless((int) $invoice->company_id === $companyId, 404);
+        if (! in_array($invoice->status, ['draft', 'pending'], true)) {
+            throw \Illuminate\Validation\ValidationException::withMessages(['invoice' => 'Only draft or pending invoices can be edited.']);
+        }
+
+        $data = $request->validate([
+            'contact_id' => ['required', 'integer'],
+            'supplier_invoice_number' => ['nullable', 'string', 'max:60'],
+            'issue_date' => ['required', 'date'],
+            'due_date' => ['required', 'date', 'after_or_equal:issue_date'],
+            'lines' => ['required', 'array', 'min:1', 'max:30'],
+            'lines.*.account_id' => ['required', 'integer'],
+            'lines.*.tax_rate_id' => ['required', 'integer'],
+            'lines.*.description' => ['required', 'string', 'max:255'],
+            'lines.*.quantity' => ['required', 'numeric', 'min:0.001', 'max:999999999999.999'],
+            'lines.*.unit_price' => ['required', 'numeric', 'gt:0', 'max:999999999999.999'],
+        ]);
+
+        $subtotal = 0.0;
+        $taxTotal = 0.0;
+        $lineData = [];
+        foreach ($data['lines'] as $line) {
+            $account = Account::query()->where('company_id', $companyId)->whereKey($line['account_id'])->where('type', $invoice->type === 'sales' ? 'revenue' : 'expense')->where('is_active', true)->where('is_postable', true)->first();
+            $taxRate = TaxRate::query()->where('company_id', $companyId)->whereKey($line['tax_rate_id'])->first();
+            if (! $account || ! $taxRate) {
+                throw \Illuminate\Validation\ValidationException::withMessages(['invoice' => 'Choose valid company accounts and tax rates.']);
+            }
+            $quantity = round((float) $line['quantity'], 3);
+            $unitPrice = round((float) $line['unit_price'], 3);
+            $net = round($quantity * $unitPrice, 3);
+            $tax = round($net * (float) $taxRate->rate / 100, 3);
+            $subtotal += $net;
+            $taxTotal += $tax;
+            $lineData[] = [
+                'account_id' => $account->id,
+                'tax_rate_id' => $taxRate->id,
+                'tax_rate' => (float) $taxRate->rate,
+                'description' => $line['description'],
+                'quantity' => $quantity,
+                'unit_price' => $unitPrice,
+            ];
+        }
+        $subtotal = round($subtotal, 3);
+        $taxTotal = round($taxTotal, 3);
+
+        DB::transaction(function () use ($invoice, $data, $subtotal, $taxTotal, $lineData, $companyId, $audit): void {
+            $oldData = $invoice->only(['supplier_invoice_number', 'issue_date', 'due_date', 'subtotal', 'tax_total', 'total']);
+            $invoice->update([
+                'contact_id' => $data['contact_id'],
+                'supplier_invoice_number' => $data['supplier_invoice_number'] ?? null,
+                'issue_date' => $data['issue_date'],
+                'due_date' => $data['due_date'],
+                'subtotal' => $subtotal,
+                'tax_total' => $taxTotal,
+                'total' => round($subtotal + $taxTotal, 3),
+            ]);
+            $invoice->lines()->delete();
+            foreach ($lineData as $line) {
+                InvoiceLine::create(['invoice_id' => $invoice->id] + $line);
+            }
+            $audit->record($companyId, 'invoices', $invoice->id, 'updated', $oldData, $invoice->only(['supplier_invoice_number', 'issue_date', 'due_date', 'subtotal', 'tax_total', 'total']));
+        });
+
+        return redirect()->route('invoices.show', $invoice);
+    }
+
+    public function destroyDraftInvoice(Invoice $invoice, AuditTrailService $audit): RedirectResponse
+    {
+        $this->requireAccountant();
+        $companyId = (int) auth()->user()->company_id;
+        abort_unless((int) $invoice->company_id === $companyId, 404);
+        if (! in_array($invoice->status, ['draft', 'pending'], true)) {
+            throw \Illuminate\Validation\ValidationException::withMessages(['invoice' => 'Only draft or pending invoices can be deleted.']);
+        }
+
+        DB::transaction(function () use ($invoice, $companyId, $audit): void {
+            $oldData = $invoice->only(['number', 'status', 'total']);
+            $invoice->lines()->delete();
+            $invoice->delete();
+            $audit->record($companyId, 'invoices', $invoice->id, 'deleted', $oldData, null);
+        });
+
+        return redirect()->route($invoice->type === 'sales' ? 'sales' : 'purchases');
+    }
+
+    public function storeInvoiceNote(Request $request, Invoice $invoice, AccountingService $accounting, AuditTrailService $audit): RedirectResponse
+    {
+        $this->requireAccountant();
+        $companyId = (int) auth()->user()->company_id;
+        abort_unless((int) $invoice->company_id === $companyId, 404);
+        if ($invoice->status !== 'open') {
+            throw \Illuminate\Validation\ValidationException::withMessages(['invoice' => 'Credit notes require an open posted invoice.']);
+        }
+
+        $data = $request->validate([
+            'doc_kind' => ['required', Rule::in(['credit_note'])],
+            'percentage' => ['required', 'numeric', 'gt:0', 'max:100'],
+            'reason' => ['required', 'string', 'min:5', 'max:255'],
+            'issue_date' => ['required', 'date'],
+        ]);
+
+        $percentage = round((float) $data['percentage'], 3);
+        $existingPercentage = 0.0;
+        foreach (Invoice::query()->where('related_invoice_id', $invoice->id)->where('doc_kind', 'credit_note')->get() as $note) {
+            $existingPercentage += round((float) $note->subtotal / (float) $invoice->subtotal * 100, 3);
+        }
+        if ($existingPercentage + $percentage > 100.0005) {
+            throw \Illuminate\Validation\ValidationException::withMessages(['percentage' => 'Credit notes cannot exceed the original invoice balance.']);
+        }
+
+        DB::transaction(function () use ($companyId, $invoice, $data, $percentage, $accounting, $audit): void {
+            $number = $accounting->nextNumber($companyId, 'CNOTE', 'CN', Carbon::parse($data['issue_date'])->year);
+            $subtotal = 0.0;
+            $taxTotal = 0.0;
+            $lines = [];
+            foreach ($invoice->lines as $line) {
+                $net = round((float) $line->net_amount * $percentage / 100, 3);
+                $tax = round((float) $line->tax_amount * $percentage / 100, 3);
+                $subtotal += $net;
+                $taxTotal += $tax;
+                $lines[] = [
+                    'account_id' => $line->account_id,
+                    'tax_rate_id' => $line->tax_rate_id,
+                    'tax_rate' => (float) $line->tax_rate,
+                    'description' => $line->description,
+                    'quantity' => round((float) $line->quantity * $percentage / 100, 3),
+                    'unit_price' => (float) $line->unit_price,
+                ];
+            }
+            $subtotal = round($subtotal, 3);
+            $taxTotal = round($taxTotal, 3);
+            $note = Invoice::create([
+                'company_id' => $companyId,
+                'type' => $invoice->type,
+                'doc_kind' => 'credit_note',
+                'related_invoice_id' => $invoice->id,
+                'contact_id' => $invoice->contact_id,
+                'number' => $number,
+                'issue_date' => $data['issue_date'],
+                'due_date' => $data['issue_date'],
+                'subtotal' => $subtotal,
+                'tax_total' => $taxTotal,
+                'total' => round($subtotal + $taxTotal, 3),
+                'status' => 'draft',
+                'created_by' => auth()->id(),
+                'created_at' => now(),
+            ]);
+            foreach ($lines as $line) {
+                InvoiceLine::create(['invoice_id' => $note->id] + $line);
+            }
+            $audit->record($companyId, 'invoices', $note->id, 'created', null, ['doc_kind' => 'credit_note', 'related_invoice_id' => $invoice->id, 'percentage' => $percentage]);
+        });
+
+        return redirect()->route($invoice->type === 'sales' ? 'sales' : 'purchases')->with('status', 'Credit note created as a draft.');
     }
 
     public function approveInvoice(
@@ -696,12 +752,16 @@ class WorkspaceController extends Controller
         AccountingService $accounting,
         AuditTrailService $audit
     ): RedirectResponse {
-        $this->requireAccountant();
         $companyId = (int) auth()->user()->company_id;
         abort_unless((int) $invoice->company_id === $companyId, 404);
+        $companyApprovalLimit = (float) Company::query()->whereKey($companyId)->value('approval_limit');
+        if ((float) $invoice->total > $companyApprovalLimit) {
+            $this->requireAdmin();
+        } else {
+            $this->requireAccountant();
+        }
 
-        DB::transaction(function () use ($invoice, $request, $companyId, $accounting, $audit) {
-            $company = Company::query()->whereKey($companyId)->lockForUpdate()->firstOrFail();
+        DB::transaction(function () use ($invoice, $request, $companyId, $accounting, $audit, $companyApprovalLimit) {
             $lockedInvoice = Invoice::query()
                 ->where('company_id', $companyId)
                 ->lockForUpdate()
@@ -713,17 +773,14 @@ class WorkspaceController extends Controller
                 ]);
             }
 
+            if ((float) $lockedInvoice->total > $companyApprovalLimit && $request->user()->role !== 'admin') {
+                abort(403, 'Invoices above the company approval limit require a company administrator.');
+            }
+
             if ((int) $lockedInvoice->created_by === (int) $request->user()->id) {
                 throw \Illuminate\Validation\ValidationException::withMessages([
                     'invoice' => 'The invoice creator cannot approve their own invoice.',
                 ]);
-            }
-
-            if (
-                (float) $lockedInvoice->total > (float) $company->approval_limit
-                && $request->user()->role !== 'admin'
-            ) {
-                abort(403, 'A company admin must approve invoices above the company approval limit.');
             }
 
             $tax = (float) $lockedInvoice->tax_total;
@@ -802,8 +859,8 @@ class WorkspaceController extends Controller
                         'account_id' => $invoiceLine->account_id,
                         'contact_id' => $contactId,
                         'description' => $invoiceLine->description,
-                        'debit' => (float) $invoiceLine->net_amount,
-                        'credit' => 0,
+                        'debit' => $lockedInvoice->doc_kind === 'credit_note' ? 0 : (float) $invoiceLine->net_amount,
+                        'credit' => $lockedInvoice->doc_kind === 'credit_note' ? (float) $invoiceLine->net_amount : 0,
                     ];
                 }
                 if ($tax > 0) {
@@ -811,24 +868,17 @@ class WorkspaceController extends Controller
                         'account_id' => $accounting->accountId($companyId, '1300'),
                         'contact_id' => $contactId,
                         'description' => 'Input tax',
-                        'debit' => $tax,
-                        'credit' => 0,
+                        'debit' => $lockedInvoice->doc_kind === 'credit_note' ? 0 : $tax,
+                        'credit' => $lockedInvoice->doc_kind === 'credit_note' ? $tax : 0,
                     ];
                 }
                 $lines[] = [
                     'account_id' => $accounting->accountId($companyId, '2000'),
                     'contact_id' => $contactId,
                     'description' => 'Accounts payable',
-                    'debit' => 0,
-                    'credit' => $total,
+                    'debit' => $lockedInvoice->doc_kind === 'credit_note' ? $total : 0,
+                    'credit' => $lockedInvoice->doc_kind === 'credit_note' ? 0 : $total,
                 ];
-            }
-
-            if ($lockedInvoice->doc_kind === 'credit_note') {
-                $lines = array_map(static fn (array $line): array => array_merge($line, [
-                    'debit' => $line['credit'],
-                    'credit' => $line['debit'],
-                ]), $lines);
             }
 
             $entry = $accounting->createPostedEntry(
@@ -858,268 +908,6 @@ class WorkspaceController extends Controller
         return back()->with('status', 'Invoice approved and posted.');
     }
 
-    public function storeInvoiceNote(
-        Request $request,
-        Invoice $invoice,
-        AccountingService $accounting,
-        AuditTrailService $audit
-    ): RedirectResponse {
-        $this->requireAccountant();
-        $companyId = (int) $request->user()->company_id;
-        abort_unless((int) $invoice->company_id === $companyId, 404);
-        $data = $request->validate([
-            'doc_kind' => ['required', Rule::in(['credit_note', 'debit_note'])],
-            'percentage' => ['required', 'numeric', 'gt:0', 'max:100'],
-            'reason' => ['required', 'string', 'min:5', 'max:200'],
-            'issue_date' => ['required', 'date'],
-        ]);
-
-        $note = DB::transaction(function () use ($invoice, $request, $companyId, $data, $accounting, $audit): Invoice {
-            $baseInvoice = Invoice::query()
-                ->where('company_id', $companyId)
-                ->whereKey($invoice->id)
-                ->lockForUpdate()
-                ->firstOrFail();
-            if ($baseInvoice->doc_kind !== 'invoice' || $baseInvoice->status !== 'open') {
-                throw \Illuminate\Validation\ValidationException::withMessages(['invoice' => 'Notes can only be issued against an open posted invoice.']);
-            }
-
-            $baseInvoice->load('lines');
-            if ($baseInvoice->lines->isEmpty()) {
-                throw \Illuminate\Validation\ValidationException::withMessages(['invoice' => 'The original invoice has no line items.']);
-            }
-
-            $percentage = (float) $data['percentage'] / 100;
-            $noteLines = [];
-            foreach ($baseInvoice->lines as $sourceLine) {
-                $unitPrice = round((float) $sourceLine->net_amount * $percentage, 3);
-                if ($unitPrice <= 0) {
-                    continue;
-                }
-                $noteLines[] = [
-                    'account_id' => $sourceLine->account_id,
-                    'tax_rate_id' => $sourceLine->tax_rate_id,
-                    'tax_rate' => (float) $sourceLine->tax_rate,
-                    'description' => mb_substr($data['reason'].': '.$sourceLine->description, 0, 255),
-                    'quantity' => 1.000,
-                    'unit_price' => $unitPrice,
-                ];
-            }
-            if ($noteLines === []) {
-                throw \Illuminate\Validation\ValidationException::withMessages(['percentage' => 'The selected percentage is too small to create a line amount.']);
-            }
-
-            $subtotal = round(array_sum(array_column($noteLines, 'unit_price')), 3);
-            $taxTotal = round(array_sum(array_map(fn (array $line) => round($line['unit_price'] * $line['tax_rate'] / 100, 3), $noteLines)), 3);
-            $total = round($subtotal + $taxTotal, 3);
-
-            if ($data['doc_kind'] === 'credit_note') {
-                $paymentKind = $baseInvoice->type === 'sales' ? 'payment_in' : 'payment_out';
-                $paid = (float) Payment::query()->where('invoice_id', $baseInvoice->id)->where('kind', $paymentKind)->where('status', 'posted')->sum('amount');
-                $existingCredits = (float) Invoice::query()->where('related_invoice_id', $baseInvoice->id)
-                    ->where('doc_kind', 'credit_note')->where('status', '<>', 'voided')->sum('total');
-                if ($total > (float) $baseInvoice->total - $paid - $existingCredits + 0.0005) {
-                    throw \Illuminate\Validation\ValidationException::withMessages(['percentage' => 'Credit notes cannot exceed the unpaid balance of the original invoice.']);
-                }
-            }
-
-            $prefix = match ([$baseInvoice->type, $data['doc_kind']]) {
-                ['sales', 'credit_note'] => 'SCN',
-                ['sales', 'debit_note'] => 'SDN',
-                ['purchase', 'credit_note'] => 'PCN',
-                default => 'PDN',
-            };
-            $note = Invoice::create([
-                'company_id' => $companyId,
-                'type' => $baseInvoice->type,
-                'doc_kind' => $data['doc_kind'],
-                'related_invoice_id' => $baseInvoice->id,
-                'contact_id' => $baseInvoice->contact_id,
-                'number' => $accounting->nextNumber($companyId, $prefix, $prefix, Carbon::parse($data['issue_date'])->year),
-                'issue_date' => $data['issue_date'],
-                'due_date' => $data['issue_date'],
-                'subtotal' => $subtotal,
-                'tax_total' => $taxTotal,
-                'total' => $total,
-                'status' => 'draft',
-                'created_by' => $request->user()->id,
-                'created_at' => now(),
-            ]);
-
-            foreach ($noteLines as $line) {
-                InvoiceLine::create(['invoice_id' => $note->id] + $line);
-            }
-            $audit->record($companyId, 'invoices', $note->id, 'created', null, [
-                'number' => $note->number,
-                'doc_kind' => $note->doc_kind,
-                'related_invoice_id' => $baseInvoice->id,
-                'total' => $note->total,
-                'status' => 'draft',
-            ]);
-
-            return $note;
-        });
-
-        return redirect()->route('invoices.show', $note)->with('status', 'Draft note created and linked to the original invoice.');
-    }
-
-    public function showInvoice(Request $request, Invoice $invoice): View
-    {
-        abort_unless((int) $invoice->company_id === (int) $request->user()->company_id, 404);
-        $invoice->load([
-            'contact:id,name,tax_number,email',
-            'lines.account:id,code,name',
-            'lines.taxRate:id,name,rate',
-            'createdBy:id,name',
-            'approvedBy:id,name',
-            'journalEntry:id,entry_number,entry_date',
-            'voidEntry:id,entry_number,entry_date',
-            'relatedInvoice:id,number',
-            'relatedDocuments:id,number,doc_kind,related_invoice_id,total,status,issue_date',
-            'payments:id,invoice_id,amount,tx_date,status,receipt_path',
-        ]);
-
-        return view('app.invoice-show', [
-            'invoice' => $invoice,
-            'currency' => Company::query()->whereKey($invoice->company_id)->value('currency_code') ?? 'JOD',
-            'approvalLimit' => (float) Company::query()->whereKey($invoice->company_id)->value('approval_limit'),
-        ]);
-    }
-
-    public function editInvoice(Request $request, Invoice $invoice): View
-    {
-        $this->requireAccountant();
-        abort_unless((int) $invoice->company_id === (int) $request->user()->company_id, 404);
-        abort_unless($invoice->status === 'draft', 404);
-        abort_unless((int) $invoice->created_by === (int) $request->user()->id || $request->user()->role === 'admin', 403);
-        $invoice->load('lines');
-        $companyId = (int) $request->user()->company_id;
-
-        return view('app.invoice-edit', [
-            'invoice' => $invoice,
-            'contacts' => Contact::query()->where('company_id', $companyId)->where('is_active', true)
-                ->whereIn('type', [$invoice->type === 'sales' ? 'customer' : 'supplier', 'both'])
-                ->orderBy('name')->get(['id', 'name']),
-            'invoiceAccounts' => Account::query()->where('company_id', $companyId)
-                ->where('type', $invoice->type === 'sales' ? 'revenue' : 'expense')
-                ->where('is_active', true)->where('is_postable', true)->orderBy('code')->get(['id', 'code', 'name']),
-            'taxRates' => TaxRate::query()->where('company_id', $companyId)->orderBy('rate')->get(['id', 'name', 'rate']),
-            'currency' => Company::query()->whereKey($companyId)->value('currency_code') ?? 'JOD',
-        ]);
-    }
-
-    public function updateDraftInvoice(Request $request, Invoice $invoice, AuditTrailService $audit): RedirectResponse
-    {
-        $this->requireAccountant();
-        $companyId = (int) $request->user()->company_id;
-        abort_unless((int) $invoice->company_id === $companyId, 404);
-        abort_unless((int) $invoice->created_by === (int) $request->user()->id || $request->user()->role === 'admin', 403);
-        if ($invoice->status !== 'draft') {
-            throw \Illuminate\Validation\ValidationException::withMessages(['invoice' => 'Only draft invoices can be edited.']);
-        }
-        $expectedType = $invoice->type === 'sales' ? 'revenue' : 'expense';
-        $data = $request->validate([
-            'contact_id' => ['required', 'integer'],
-            'supplier_invoice_number' => ['nullable', 'string', 'max:60'],
-            'issue_date' => ['required', 'date'],
-            'due_date' => ['required', 'date', 'after_or_equal:issue_date'],
-            'lines' => ['required', 'array', 'min:1', 'max:30'],
-            'lines.*.account_id' => ['required', 'integer', Rule::exists('accounts', 'id')->where('company_id', $companyId)->where('type', $expectedType)->where('is_active', true)->where('is_postable', true)],
-            'lines.*.tax_rate_id' => ['required', 'integer', Rule::exists('tax_rates', 'id')->where('company_id', $companyId)],
-            'lines.*.description' => ['required', 'string', 'max:255'],
-            'lines.*.quantity' => ['required', 'numeric', 'gt:0', 'max:999999999999.999'],
-            'lines.*.unit_price' => ['required', 'numeric', 'gt:0', 'max:999999999999.999'],
-        ]);
-
-        $contactType = $invoice->type === 'sales' ? 'customer' : 'supplier';
-        if (! Contact::query()->where('company_id', $companyId)->whereKey($data['contact_id'])
-            ->where('is_active', true)->whereIn('type', [$contactType, 'both'])->exists()) {
-            throw \Illuminate\Validation\ValidationException::withMessages(['contact_id' => 'Choose an active contact of the correct type.']);
-        }
-
-        $rates = TaxRate::query()->where('company_id', $companyId)->get()->keyBy('id');
-        $lineValues = [];
-        foreach ($data['lines'] as $index => $line) {
-            $rate = $rates->get($line['tax_rate_id']);
-            if (! $rate) {
-                throw \Illuminate\Validation\ValidationException::withMessages(["lines.{$index}.tax_rate_id" => 'The selected tax rate is unavailable.']);
-            }
-            $lineValues[] = [
-                'account_id' => (int) $line['account_id'],
-                'tax_rate_id' => (int) $line['tax_rate_id'],
-                'tax_rate' => (float) $rate->rate,
-                'description' => $line['description'],
-                'quantity' => round((float) $line['quantity'], 3),
-                'unit_price' => round((float) $line['unit_price'], 3),
-            ];
-        }
-        $subtotal = round(array_sum(array_map(fn ($line) => round($line['quantity'] * $line['unit_price'], 3), $lineValues)), 3);
-        $taxTotal = round(array_sum(array_map(fn ($line) => round($line['quantity'] * $line['unit_price'] * $line['tax_rate'] / 100, 3), $lineValues)), 3);
-        $total = round($subtotal + $taxTotal, 3);
-
-        DB::transaction(function () use ($invoice, $request, $companyId, $data, $lineValues, $subtotal, $taxTotal, $total, $audit): void {
-            $lockedInvoice = Invoice::query()->where('company_id', $companyId)->lockForUpdate()->findOrFail($invoice->id);
-            if ($lockedInvoice->status !== 'draft') {
-                throw \Illuminate\Validation\ValidationException::withMessages(['invoice' => 'Only draft invoices can be edited.']);
-            }
-            if ((int) $lockedInvoice->created_by !== (int) $request->user()->id && $request->user()->role !== 'admin') {
-                abort(403);
-            }
-
-            $lockedInvoice->load('lines');
-            $oldData = $lockedInvoice->only(['contact_id', 'supplier_invoice_number', 'issue_date', 'due_date', 'subtotal', 'tax_total', 'total']);
-            $oldData['lines'] = $lockedInvoice->lines->map(fn (InvoiceLine $line) => $line->only(['account_id', 'tax_rate_id', 'description', 'quantity', 'unit_price']))->all();
-            $lockedInvoice->update([
-                'contact_id' => $data['contact_id'],
-                'supplier_invoice_number' => $data['supplier_invoice_number'] ?? null,
-                'issue_date' => $data['issue_date'],
-                'due_date' => $data['due_date'],
-                'subtotal' => $subtotal,
-                'tax_total' => $taxTotal,
-                'total' => $total,
-            ]);
-            $lockedInvoice->lines()->delete();
-            foreach ($lineValues as $line) {
-                InvoiceLine::create(['invoice_id' => $lockedInvoice->id] + $line);
-            }
-            $audit->record($companyId, 'invoices', $lockedInvoice->id, 'updated', $oldData, [
-                'contact_id' => $lockedInvoice->contact_id,
-                'subtotal' => $subtotal,
-                'tax_total' => $taxTotal,
-                'total' => $total,
-                'line_count' => count($lineValues),
-            ]);
-        });
-
-        return redirect()->route('invoices.show', $invoice)->with('status', 'Draft invoice updated.');
-    }
-
-    public function destroyDraftInvoice(Request $request, Invoice $invoice, AuditTrailService $audit): RedirectResponse
-    {
-        $this->requireAccountant();
-        $companyId = (int) $request->user()->company_id;
-        abort_unless((int) $invoice->company_id === $companyId, 404);
-
-        DB::transaction(function () use ($invoice, $request, $companyId, $audit): void {
-            $lockedInvoice = Invoice::query()->where('company_id', $companyId)->lockForUpdate()->findOrFail($invoice->id);
-            if ($lockedInvoice->status !== 'draft' || $lockedInvoice->journal_entry_id) {
-                throw \Illuminate\Validation\ValidationException::withMessages(['invoice' => 'Only unposted draft invoices can be deleted.']);
-            }
-            if ((int) $lockedInvoice->created_by !== (int) $request->user()->id && $request->user()->role !== 'admin') {
-                abort(403);
-            }
-
-            $lockedInvoice->load('lines');
-            $oldData = $lockedInvoice->only(['number', 'type', 'contact_id', 'subtotal', 'tax_total', 'total', 'status']);
-            $oldData['lines'] = $lockedInvoice->lines->map(fn (InvoiceLine $line) => $line->only(['account_id', 'description', 'quantity', 'unit_price']))->all();
-            $audit->record($companyId, 'invoices', $lockedInvoice->id, 'deleted', $oldData, null);
-            $lockedInvoice->lines()->delete();
-            $lockedInvoice->delete();
-        });
-
-        return redirect()->route($invoice->type === 'sales' ? 'sales' : 'purchases')->with('status', 'Draft invoice deleted.');
-    }
-
     public function voidInvoice(
         Request $request,
         Invoice $invoice,
@@ -1133,91 +921,59 @@ class WorkspaceController extends Controller
             'reason' => ['required', 'string', 'min:10', 'max:255'],
         ]);
 
-        DB::transaction(function () use ($invoice, $request, $companyId, $accounting, $audit, $data): void {
-            Company::query()->whereKey($companyId)->lockForUpdate()->firstOrFail();
-            $lockedInvoice = Invoice::query()
-                ->where('company_id', $companyId)
-                ->lockForUpdate()
-                ->findOrFail($invoice->id);
-
-            if ($lockedInvoice->status !== 'open' || ! $lockedInvoice->journal_entry_id) {
+        DB::transaction(function () use ($invoice, $companyId, $request, $data, $accounting, $audit): void {
+            $locked = Invoice::query()->where('company_id', $companyId)->lockForUpdate()->findOrFail($invoice->id);
+            if ($locked->status !== 'open' || ! $locked->journal_entry_id) {
                 throw \Illuminate\Validation\ValidationException::withMessages([
-                    'invoice' => 'Only posted invoices can be voided.',
+                    'invoice' => 'Only posted, open invoices can be voided. Drafts should be edited or removed before posting.',
                 ]);
             }
-
-            if (Payment::query()->where('invoice_id', $lockedInvoice->id)->where('status', 'posted')->exists()) {
+            $hasPostedPayments = Payment::query()->where('company_id', $companyId)
+                ->where('invoice_id', $locked->id)->where('status', 'posted')->exists();
+            if ($hasPostedPayments) {
                 throw \Illuminate\Validation\ValidationException::withMessages([
-                    'invoice' => 'Invoices with posted payments cannot be voided. Reverse or resolve the payments first.',
+                    'invoice' => 'This invoice has posted payments. Issue a credit note or reverse the payments first.',
                 ]);
             }
-
-            $originalEntry = JournalEntry::query()
-                ->where('company_id', $companyId)
-                ->with('lines')
-                ->lockForUpdate()
-                ->findOrFail($lockedInvoice->journal_entry_id);
-
-            if ($originalEntry->status !== 'posted' || $originalEntry->reversedByEntry()->exists()) {
+            $original = JournalEntry::query()->with('lines')
+                ->where('company_id', $companyId)->lockForUpdate()->findOrFail($locked->journal_entry_id);
+            if ($original->status !== 'posted' || $original->reversedByEntry()->exists()) {
                 throw \Illuminate\Validation\ValidationException::withMessages([
-                    'invoice' => 'The invoice journal entry is not eligible for reversal.',
+                    'invoice' => 'The original journal entry is not eligible for reversal.',
                 ]);
             }
-
-            $reversalLines = $originalEntry->lines->map(static fn (JournalLine $line): array => [
-                'account_id' => $line->account_id,
+            $reversalLines = $original->lines->map(fn (JournalLine $line) => [
+                'account_id' => (int) $line->account_id,
                 'contact_id' => $line->contact_id,
-                'description' => 'Reversal: '.$line->description,
+                'description' => 'Reversal: ' . ($line->description ?: $original->memo),
                 'debit' => (float) $line->credit,
                 'credit' => (float) $line->debit,
             ])->all();
-
             $reversal = $accounting->createPostedEntry(
                 $companyId,
                 $request->user(),
-                'Void invoice '.$lockedInvoice->number,
+                'Reversal of invoice ' . $locked->number . ' — ' . $data['reason'],
                 now()->toDateString(),
                 'reversal',
                 $reversalLines,
-                $originalEntry->id
+                (int) $original->id
             );
-
-            $oldData = $lockedInvoice->only(['status', 'void_entry_id', 'voided_by', 'voided_at', 'void_reason']);
-            $lockedInvoice->update([
+            $oldData = $locked->only(['status', 'void_entry_id', 'void_reason']);
+            $locked->update([
                 'status' => 'voided',
                 'void_entry_id' => $reversal->id,
+                'void_reason' => $data['reason'],
                 'voided_by' => $request->user()->id,
                 'voided_at' => now(),
-                'void_reason' => $data['reason'],
             ]);
-
-            $audit->record($companyId, 'invoices', $lockedInvoice->id, 'voided', $oldData, [
+            $audit->record($companyId, 'invoices', $locked->id, 'voided', $oldData, [
                 'status' => 'voided',
                 'void_entry_id' => $reversal->id,
-                'reversal_entry_number' => $reversal->entry_number,
+                'reversal_number' => $reversal->entry_number,
             ], $data['reason']);
         });
 
-        return back()->with('status', 'Invoice voided with a reversing journal entry.');
-    }
-
-    public function downloadInvoiceAttachment(Request $request, Invoice $invoice)
-    {
-        abort_unless((int) $invoice->company_id === (int) $request->user()->company_id, 404);
-        abort_unless($invoice->attachment_path && Storage::disk('local')->exists($invoice->attachment_path), 404);
-
-        $filename = Str::slug($invoice->supplier_invoice_number ?: $invoice->number ?: 'invoice')
-            .'.'.pathinfo($invoice->attachment_path, PATHINFO_EXTENSION);
-
-        return response()->download(Storage::disk('local')->path($invoice->attachment_path), $filename);
-    }
-
-    public function downloadPaymentReceipt(Request $request, Payment $payment)
-    {
-        abort_unless((int) $payment->company_id === (int) $request->user()->company_id, 404);
-        abort_unless($payment->receipt_path && Storage::disk('local')->exists($payment->receipt_path), 404);
-
-        return response()->download(Storage::disk('local')->path($payment->receipt_path));
+        return back()->with('status', 'Invoice voided. A reversing journal entry was posted.');
     }
 
     public function payments(): View
@@ -1236,7 +992,7 @@ class WorkspaceController extends Controller
                 ->orderBy('name')
                 ->get(['id', 'name']),
             'currency' => Company::query()->whereKey($companyId)->value('currency_code') ?? 'JOD',
-            'receiptThreshold' => (float) Company::query()->whereKey($companyId)->value('receipt_threshold'),
+            'approvalLimit' => (float) (Company::query()->whereKey($companyId)->value('approval_limit') ?? 5000),
             'openInvoices' => Invoice::query()
                 ->with('contact:id,name')
                 ->where('company_id', $companyId)
@@ -1257,115 +1013,6 @@ class WorkspaceController extends Controller
         ]);
     }
 
-    public function bankReconciliation(): View
-    {
-        $companyId = (int) auth()->user()->company_id;
-
-        return view('app.bank-reconciliation', [
-            'bankAccounts' => BankAccount::query()->where('company_id', $companyId)->orderBy('name')->get(['id', 'name']),
-            'payments' => Payment::query()
-                ->with(['bankAccount:id,name', 'contact:id,name', 'invoice:id,number'])
-                ->where('company_id', $companyId)
-                ->whereNotNull('bank_account_id')
-                ->where('status', 'posted')
-                ->whereDoesntHave('reconciliationItem')
-                ->orderBy('tx_date')
-                ->orderBy('id')
-                ->get(),
-            'reconciliations' => BankReconciliation::query()
-                ->with(['bankAccount:id,name', 'createdBy:id,name'])
-                ->withCount('items')
-                ->where('company_id', $companyId)
-                ->orderByDesc('statement_date')
-                ->orderByDesc('id')
-                ->limit(50)
-                ->get(),
-            'currency' => Company::query()->whereKey($companyId)->value('currency_code') ?? 'JOD',
-        ]);
-    }
-
-    public function storeBankReconciliation(Request $request, AuditTrailService $audit): RedirectResponse
-    {
-        $this->requireAccountant();
-        $companyId = (int) $request->user()->company_id;
-        $data = $request->validate([
-            'bank_account_id' => ['required', 'integer', Rule::exists('bank_accounts', 'id')->where('company_id', $companyId)],
-            'statement_date' => ['required', 'date'],
-            'opening_balance' => ['required', 'numeric', 'between:-999999999999.999,999999999999.999'],
-            'closing_balance' => ['required', 'numeric', 'between:-999999999999.999,999999999999.999'],
-            'payment_ids' => ['required', 'array', 'min:1'],
-            'payment_ids.*' => ['required', 'integer', 'distinct', Rule::exists('payments', 'id')->where('company_id', $companyId)],
-        ]);
-
-        DB::transaction(function () use ($request, $companyId, $data, $audit): void {
-            Company::query()->whereKey($companyId)->lockForUpdate()->firstOrFail();
-            $bankAccount = BankAccount::query()->where('company_id', $companyId)->whereKey($data['bank_account_id'])->lockForUpdate()->firstOrFail();
-            $paymentIds = array_map('intval', $data['payment_ids']);
-            $payments = Payment::query()
-                ->where('company_id', $companyId)
-                ->where('bank_account_id', $bankAccount->id)
-                ->where('status', 'posted')
-                ->whereDate('tx_date', '<=', $data['statement_date'])
-                ->whereIn('id', $paymentIds)
-                ->whereDoesntHave('reconciliationItem')
-                ->lockForUpdate()
-                ->get();
-
-            if ($payments->count() !== count($paymentIds)) {
-                throw \Illuminate\Validation\ValidationException::withMessages([
-                    'payment_ids' => 'Every selected payment must be posted, unreconciled, and belong to this bank account before the statement date.',
-                ]);
-            }
-
-            $signedAmounts = [];
-            $clearedTotal = 0.0;
-            foreach ($payments as $payment) {
-                $signedAmounts[$payment->id] = $payment->kind === 'payment_in'
-                    ? (float) $payment->amount
-                    : -((float) $payment->amount);
-                $clearedTotal += $signedAmounts[$payment->id];
-            }
-            $clearedTotal = round($clearedTotal, 3);
-            $computedClosingBalance = round((float) $data['opening_balance'] + $clearedTotal, 3);
-            if (abs($computedClosingBalance - (float) $data['closing_balance']) > 0.0005) {
-                throw \Illuminate\Validation\ValidationException::withMessages([
-                    'closing_balance' => 'The selected transactions do not reconcile. Expected closing balance: '.number_format($computedClosingBalance, 3, '.', ''),
-                ]);
-            }
-
-            $reconciliation = BankReconciliation::create([
-                'company_id' => $companyId,
-                'bank_account_id' => $bankAccount->id,
-                'statement_date' => $data['statement_date'],
-                'opening_balance' => $data['opening_balance'],
-                'closing_balance' => $data['closing_balance'],
-                'cleared_total' => $clearedTotal,
-                'created_by' => $request->user()->id,
-                'completed_at' => now(),
-                'created_at' => now(),
-            ]);
-
-            foreach ($payments as $payment) {
-                BankReconciliationItem::create([
-                    'bank_reconciliation_id' => $reconciliation->id,
-                    'payment_id' => $payment->id,
-                    'signed_amount' => $signedAmounts[$payment->id],
-                ]);
-            }
-
-            $audit->record($companyId, 'bank_reconciliations', $reconciliation->id, 'created', null, [
-                'bank_account_id' => $bankAccount->id,
-                'statement_date' => $data['statement_date'],
-                'opening_balance' => $reconciliation->opening_balance,
-                'closing_balance' => $reconciliation->closing_balance,
-                'cleared_total' => $reconciliation->cleared_total,
-                'payment_count' => $payments->count(),
-            ]);
-        });
-
-        return redirect()->route('bank-reconciliation')->with('status', 'Bank statement reconciled successfully.');
-    }
-
     public function storePayment(
         Request $request,
         AccountingService $accounting,
@@ -1373,7 +1020,6 @@ class WorkspaceController extends Controller
     ): RedirectResponse {
         $this->requireAccountant();
         $companyId = (int) auth()->user()->company_id;
-        $company = Company::query()->findOrFail($companyId);
         $data = $request->validate([
             'kind' => ['required', Rule::in(['payment_in', 'payment_out', 'expense'])],
             'invoice_id' => ['nullable', 'integer'],
@@ -1384,15 +1030,23 @@ class WorkspaceController extends Controller
             'bank_account_id' => [Rule::requiredIf($request->input('method') !== 'cash'), 'nullable', 'integer'],
             'reference' => ['nullable', 'string', 'max:60'],
             'notes' => ['nullable', 'string', 'max:255'],
-            'receipt' => [Rule::requiredIf((float) $request->input('amount', 0) > (float) $company->receipt_threshold), 'nullable', 'file', 'mimes:jpg,jpeg,png,webp,pdf', 'max:5120'],
+            'receipt' => ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png', 'max:10240'],
         ]);
 
         $kind = $data['kind'];
         $amount = round((float) $data['amount'], 3);
-        $storedReceiptPath = null;
+        $receiptThreshold = (float) (Company::query()->whereKey($companyId)->value('receipt_threshold') ?? 50);
+        if ($amount > $receiptThreshold && ! $request->hasFile('receipt')) {
+            throw \Illuminate\Validation\ValidationException::withMessages([
+                'receipt' => 'A receipt is required when the payment exceeds the company receipt threshold.',
+            ]);
+        }
 
-        try {
-        DB::transaction(function () use ($companyId, $data, $kind, $amount, $accounting, $audit, $request, &$storedReceiptPath) {
+        $receiptPath = $request->hasFile('receipt')
+            ? $request->file('receipt')->store('private/payments', 'local')
+            : null;
+
+        DB::transaction(function () use ($companyId, $data, $kind, $amount, $accounting, $audit, $request, $receiptPath) {
             $invoice = null;
             $contactId = $data['contact_id'] ?? null;
 
@@ -1488,36 +1142,119 @@ class WorkspaceController extends Controller
                 'amount' => $amount,
                 'method' => $data['method'],
                 'reference' => $data['reference'] ?? null,
+                'receipt_path' => $receiptPath,
                 'notes' => $data['notes'] ?? null,
                 'status' => 'posted',
                 'created_by' => $request->user()->id,
                 'created_at' => now(),
             ]);
-            if (isset($data['receipt'])) {
-                $storedReceiptPath = $data['receipt']->store("receipts/{$companyId}", 'local');
-                if (! $storedReceiptPath) {
-                    throw new \RuntimeException('The payment receipt could not be stored.');
-                }
-                $payment->update(['receipt_path' => $storedReceiptPath]);
-            }
 
             $audit->record($companyId, 'payments', $payment->id, 'created', null, [
                 'kind' => $payment->kind,
                 'invoice_id' => $payment->invoice_id,
                 'amount' => $payment->amount,
                 'journal_entry_id' => $entry->id,
-                'receipt_path' => $payment->receipt_path,
             ]);
         });
-        } catch (Throwable $exception) {
-            if ($storedReceiptPath) {
-                Storage::disk('local')->delete($storedReceiptPath);
-            }
-
-            throw $exception;
-        }
 
         return redirect()->route('payments')->with('status', 'Payment recorded and journal entry posted.');
+    }
+
+    public function downloadPaymentReceipt(Payment $payment)
+    {
+        $companyId = (int) auth()->user()->company_id;
+        abort_unless((int) $payment->company_id === $companyId, 404);
+        abort_if(! $payment->receipt_path, 404);
+
+        return Storage::disk('local')->download($payment->receipt_path);
+    }
+
+    public function bankReconciliation(): View
+    {
+        $companyId = (int) auth()->user()->company_id;
+
+        return view('app.bank-reconciliation', [
+            'bankAccounts' => BankAccount::query()->where('company_id', $companyId)->orderBy('name')->get(),
+            'payments' => Payment::query()
+                ->where('company_id', $companyId)
+                ->where('status', 'posted')
+                ->where('method', 'bank_transfer')
+                ->orderByDesc('tx_date')
+                ->get(),
+            'currency' => Company::query()->whereKey($companyId)->value('currency_code') ?? 'JOD',
+        ]);
+    }
+
+    public function storeBankReconciliation(Request $request): RedirectResponse
+    {
+        $this->requireAccountant();
+        $companyId = (int) auth()->user()->company_id;
+        $data = $request->validate([
+            'bank_account_id' => ['required', 'integer'],
+            'statement_date' => ['required', 'date'],
+            'opening_balance' => ['required', 'numeric'],
+            'closing_balance' => ['required', 'numeric'],
+            'payment_ids' => ['required', 'array', 'min:1'],
+            'payment_ids.*' => ['integer'],
+        ]);
+
+        $bank = BankAccount::query()->where('company_id', $companyId)->find($data['bank_account_id']);
+        if (! $bank) {
+            throw \Illuminate\Validation\ValidationException::withMessages(['bank_account_id' => 'Choose a bank account belonging to your company.']);
+        }
+
+        $payments = Payment::query()
+            ->where('company_id', $companyId)
+            ->where('bank_account_id', $bank->id)
+            ->where('status', 'posted')
+            ->whereKey($data['payment_ids'])
+            ->lockForUpdate()
+            ->get();
+
+        if ($payments->count() !== count(array_unique($data['payment_ids']))) {
+            throw \Illuminate\Validation\ValidationException::withMessages(['payment_ids' => 'Choose only outstanding company payments.']);
+        }
+
+        if (BankReconciliationItem::whereIn('payment_id', $payments->pluck('id'))->exists()) {
+            throw \Illuminate\Validation\ValidationException::withMessages(['payment_ids' => 'One or more payments have already been reconciled.']);
+        }
+
+        $opening = round((float) $data['opening_balance'], 3);
+        $cleared = round((float) $payments->sum(function (Payment $payment) {
+            return $payment->kind === 'payment_in' ? (float) $payment->amount : -(float) $payment->amount;
+        }), 3);
+        $expectedClosing = round($opening + $cleared, 3);
+        $closing = round((float) $data['closing_balance'], 3);
+
+        if (abs($expectedClosing - $closing) > 0.0005) {
+            throw \Illuminate\Validation\ValidationException::withMessages([
+                'closing_balance' => 'The closing balance does not match the opening balance plus cleared payments.',
+            ]);
+        }
+
+        DB::transaction(function () use ($companyId, $bank, $data, $opening, $closing, $cleared, $payments) {
+            $reconciliation = BankReconciliation::create([
+                'company_id' => $companyId,
+                'bank_account_id' => $bank->id,
+                'statement_date' => $data['statement_date'],
+                'opening_balance' => $opening,
+                'closing_balance' => $closing,
+                'cleared_total' => $cleared,
+                'created_by' => auth()->id(),
+                'completed_at' => now(),
+                'created_at' => now(),
+            ]);
+
+            foreach ($payments as $payment) {
+                BankReconciliationItem::create([
+                    'bank_reconciliation_id' => $reconciliation->id,
+                    'payment_id' => $payment->id,
+                    'signed_amount' => $payment->kind === 'payment_in' ? $payment->amount : -$payment->amount,
+                ]);
+            }
+        });
+
+        return redirect()->route('bank-reconciliation')->with('status', 'Bank reconciliation completed.');
     }
 
     public function accounting(): View
@@ -1538,6 +1275,7 @@ class WorkspaceController extends Controller
                 ->orderBy('code')
                 ->get(['id', 'code', 'name', 'type']),
             'currency' => Company::query()->whereKey($companyId)->value('currency_code') ?? 'JOD',
+            'approvalLimit' => (float) (Company::query()->whereKey($companyId)->value('approval_limit') ?? 5000),
         ]);
     }
 
@@ -1651,6 +1389,7 @@ class WorkspaceController extends Controller
 
         return view('app.reports', [
             'currency' => Company::query()->whereKey($companyId)->value('currency_code') ?? 'JOD',
+            'approvalLimit' => (float) (Company::query()->whereKey($companyId)->value('approval_limit') ?? 5000),
             'period' => $period,
             'salesTax' => (float) $salesTax,
             'purchaseTax' => (float) $purchaseTax,
@@ -1786,6 +1525,11 @@ class WorkspaceController extends Controller
         return back()->with('status', 'VAT period reopened. The reason is recorded in the audit log.');
     }
 
+    public function profile(): View
+    {
+        return view('app.profile');
+    }
+
     public function settings(): View
     {
         $this->requireAdmin();
@@ -1801,6 +1545,35 @@ class WorkspaceController extends Controller
                 ->limit(50)
                 ->get(),
         ]);
+    }
+
+    public function updateProfile(Request $request, AuditTrailService $audit): RedirectResponse
+    {
+        $user = $request->user();
+        $data = $request->validate([
+            'name' => ['required', 'string', 'max:120'],
+            'email' => ['required', 'email', 'max:190', Rule::unique('users', 'email')->ignore($user->id)],
+            'current_password' => ['nullable', 'required_with:new_password', 'current_password'],
+            'new_password' => ['nullable', 'required_with:current_password', 'confirmed', Password::min(12)],
+        ]);
+
+        DB::transaction(function () use ($user, $data, $audit): void {
+            $oldData = ['name' => $user->name, 'email' => $user->email];
+            $changes = ['name' => $data['name'], 'email' => $data['email']];
+            if (! empty($data['new_password'])) {
+                $changes['password'] = Hash::make($data['new_password']);
+            }
+            $user->update($changes);
+            if ($user->company_id) {
+                $audit->record((int) $user->company_id, 'users', $user->id, 'profile_updated', $oldData, [
+                    'name' => $user->name,
+                    'email' => $user->email,
+                    'password_changed' => ! empty($data['new_password']),
+                ]);
+            }
+        });
+
+        return back()->with('status', 'Your profile has been updated.');
     }
 
     public function updateCompany(Request $request, AuditTrailService $audit): RedirectResponse

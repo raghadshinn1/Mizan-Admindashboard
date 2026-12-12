@@ -22,7 +22,7 @@
             <div class="who">
                 <button type="button" class="theme-toggle" id="themeToggle" aria-label="Switch color theme" title="Switch color theme"><span class="theme-icon" aria-hidden="true">◐</span></button>
                 <div class="av">{{ strtoupper(substr(auth()->user()->name, 0, 1)) }}</div>
-                <div><b>{{ auth()->user()->name }}</b><small>{{ auth()->user()->role === 'viewer' ? 'Financial Auditor' : ucfirst(auth()->user()->role) }}</small></div>
+                <div><b>{{ auth()->user()->name }}</b><small><a href="{{ route('profile') }}" style="color:inherit;text-decoration:underline;text-underline-offset:3px">My profile</a> · {{ auth()->user()->role === 'viewer' ? 'Financial Auditor' : ucfirst(auth()->user()->role) }}</small></div>
                 <form method="POST" action="{{ route('logout') }}">
                     @csrf
                     <button class="logout-btn" type="submit">Sign out</button>

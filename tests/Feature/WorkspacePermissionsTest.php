@@ -4,7 +4,6 @@ namespace Tests\Feature;
 
 use App\Models\User;
 use App\Models\Company;
-use App\Models\Contact;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -75,17 +74,7 @@ class WorkspacePermissionsTest extends TestCase
 
     public function test_accountants_can_open_invoice_capture(): void
     {
-        $company = Company::create(['name' => 'Capture Test Co', 'currency_code' => 'JOD']);
-        $accountant = User::create([
-            'company_id' => $company->id,
-            'name' => 'Capture Accountant',
-            'email' => 'capture-accountant@example.test',
-            'password' => 'secure-password',
-            'role' => 'accountant',
-            'is_active' => true,
-        ]);
-
-        $this->actingAs($accountant)
+        $this->actingAs($this->accountant())
             ->get('/app/ai-invoice-capture')
             ->assertOk();
     }
@@ -94,9 +83,6 @@ class WorkspacePermissionsTest extends TestCase
     {
         $this->actingAs($this->viewer())
             ->get('/app/ai-invoice-capture')
-            ->assertForbidden();
-
-        $this->post('/app/ai-invoice-capture/extract')
             ->assertForbidden();
     }
 
@@ -210,85 +196,6 @@ class WorkspacePermissionsTest extends TestCase
         $this->get('/app/dashboard')
             ->assertRedirect('/login')
             ->assertSessionHasErrors('email');
-    }
-
-    public function test_accountant_can_update_contact_details(): void
-    {
-        $company = Company::create(['name' => 'Contact Test Co', 'currency_code' => 'JOD']);
-        $contact = Contact::create([
-            'company_id' => $company->id,
-            'type' => 'supplier',
-            'name' => 'Old Supplier Name',
-            'is_active' => true,
-        ]);
-        $accountant = User::create([
-            'company_id' => $company->id,
-            'name' => 'Contact Accountant',
-            'email' => 'contact-accountant@example.test',
-            'password' => 'secure-password',
-            'role' => 'accountant',
-            'is_active' => true,
-        ]);
-
-        $this->actingAs($accountant)
-            ->put('/app/contacts/'.$contact->id, [
-                'type' => 'supplier',
-                'name' => 'Updated Supplier Name',
-                'tax_number' => '123456789',
-                'phone' => '0790000000',
-                'email' => 'supplier@example.test',
-            ])
-            ->assertRedirect(route('contacts'));
-
-        $this->assertDatabaseHas('contacts', [
-            'id' => $contact->id,
-            'name' => 'Updated Supplier Name',
-            'tax_number' => '123456789',
-        ]);
-    }
-
-    public function test_admin_archives_contact_without_deleting_it(): void
-    {
-        $company = Company::create(['name' => 'Archive Test Co', 'currency_code' => 'JOD']);
-        $contact = Contact::create([
-            'company_id' => $company->id,
-            'type' => 'customer',
-            'name' => 'Archived Customer',
-            'is_active' => true,
-        ]);
-        $admin = User::create([
-            'company_id' => $company->id,
-            'name' => 'Contact Admin',
-            'email' => 'contact-admin@example.test',
-            'password' => 'secure-password',
-            'role' => 'admin',
-            'is_active' => true,
-        ]);
-
-        $this->actingAs($admin)
-            ->patch('/app/contacts/'.$contact->id.'/status', ['is_active' => 0])
-            ->assertRedirect(route('contacts'));
-
-        $this->assertDatabaseHas('contacts', ['id' => $contact->id, 'is_active' => 0]);
-    }
-
-    public function test_accountant_can_open_dedicated_expenses_page(): void
-    {
-        $company = Company::create(['name' => 'Expense Test Co', 'currency_code' => 'JOD']);
-        $accountant = User::create([
-            'company_id' => $company->id,
-            'name' => 'Expense Accountant',
-            'email' => 'expense-accountant@example.test',
-            'password' => 'secure-password',
-            'role' => 'accountant',
-            'is_active' => true,
-        ]);
-
-        $this->actingAs($accountant)
-            ->get('/app/expenses')
-            ->assertOk()
-            ->assertSee('Expense transactions')
-            ->assertSee('Record expense');
     }
 
     private function viewer(): User

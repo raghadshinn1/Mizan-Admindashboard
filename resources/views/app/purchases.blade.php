@@ -4,6 +4,7 @@
 @section('sub', 'Supplier bills and recorded business expenses')
 
 @section('content')
+@push('head')<style>.inline-void-form{display:flex;gap:6px;align-items:center;margin-top:6px}.inline-void-form input{width:150px;min-width:0;padding:5px 7px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:inherit;font-size:11px}.danger-action{color:#b42318}</style>@endpush
 @if (session('status'))
     <p class="flash-success" role="status">{{ session('status') }}</p>
 @endif
@@ -101,7 +102,6 @@
 <div class="tabs" data-tabs>
     <button class="on" type="button" data-t="bills">Bills</button>
     <button type="button" data-t="exp">Expenses</button>
-    <button type="button" data-t="notes">Credit & debit notes</button>
 </div>
 
 <div class="pane on" data-p="bills">
@@ -125,28 +125,28 @@
                         $status = $invoice->status === 'open' && (float) $paid >= (float) $invoice->total - 0.0005 ? 'paid' : $invoice->status;
                     @endphp
                     <tr data-status="{{ $status }}">
-                        <td><a href="{{ route('invoices.show', $invoice) }}">{{ $invoice->number }}</a>@if ($invoice->supplier_invoice_number)<br><small>Supplier ref: {{ $invoice->supplier_invoice_number }}</small>@endif @if ($invoice->attachment_path)<br><a href="{{ route('invoices.attachment', $invoice) }}">Attachment</a>@endif</td>
+                        <td>{{ $invoice->number }}</td>
                         <td>{{ $invoice->contact?->name ?? '—' }}</td>
                         <td>{{ $invoice->issue_date->format('d M Y') }}</td>
                         <td>{{ $invoice->due_date->format('d M Y') }}</td>
                         <td class="r">{{ number_format((float) $invoice->total, 3) }}</td>
                         <td><span class="badge {{ in_array($status, ['open', 'paid'], true) ? 'ok' : 'warn' }}">{{ ucfirst($status) }}</span></td>
                         <td>
-                            @if (in_array($invoice->status, ['draft', 'pending'], true) && in_array(auth()->user()->role, ['admin', 'accountant'], true))
-                                @if ((int) $invoice->created_by === (int) auth()->id())
-                                    <small>Creator cannot approve</small>
-                                @elseif ((float) $invoice->total > $approvalLimit && auth()->user()->role !== 'admin')
-                                    <small>Admin approval required</small>
-                                @else
+                            @if (in_array($invoice->status, ['draft', 'pending'], true) && (auth()->user()->role === 'admin' || (auth()->user()->role === 'accountant' && (float) $invoice->total <= $approvalLimit)))
+                                @if ((int) $invoice->created_by !== (int) auth()->id())
                                     <form method="POST" action="{{ route('invoices.approve', $invoice) }}">@csrf<button class="mini-action" type="submit">Approve & post</button></form>
-                                @endif
-                            @elseif ($invoice->status === 'open')
-                                <small>{{ $invoice->journalEntry?->entry_number ?? '—' }}</small>
-                                @if (auth()->user()->role === 'admin')
-                                    <button class="mini-action" type="button" data-void-url="{{ route('invoices.void', $invoice) }}">Void</button>
+                                @else
+                                    <small>Creator cannot approve</small>
                                 @endif
                             @else
-                                <small>{{ $invoice->voidEntry?->entry_number ?? '—' }}</small>
+                                <small>{{ $invoice->journalEntry?->entry_number ?? '—' }}</small>
+                                @if ($invoice->status === 'open' && auth()->user()->role === 'admin')
+                                    <form method="POST" action="{{ route('invoices.void', $invoice) }}" class="inline-void-form">
+                                        @csrf
+                                        <input name="reason" minlength="10" maxlength="255" placeholder="Void reason (10+ chars)" aria-label="Void reason" required>
+                                        <button class="mini-action danger-action" type="submit" onclick="return confirm('Void this invoice and post a reversing journal entry?')">Void</button>
+                                    </form>
+                                @endif
                             @endif
                         </td>
                     </tr>
@@ -158,7 +158,6 @@
         </div>
     </x-card>
 </div>
-@include('partials.invoice-void-modal')
 
 <div class="pane" data-p="exp">
     @if (auth()->user()->role !== 'viewer')
@@ -184,12 +183,7 @@
             </label>
             <label>Payment method<select name="method" id="expensePaymentMethod" required><option value="cash">Cash</option><option value="bank_transfer">Bank transfer</option></select></label>
             <label class="bank-account-field" id="expenseBankField">Bank account
-                    <select name="bank_account_id">
-                        <option value="">Select a bank account</option>
-                        @foreach ($bankAccounts as $bankAccount)
-                            <option value="{{ $bankAccount->id }}">{{ $bankAccount->name }}</option>
-                        @endforeach
-                    </select>
+                <select name="bank_account_id"><option value="">Select a bank account</option>@foreach ($bankAccounts ?? [] as $bankAccount)<option value="{{ $bankAccount->id }}">{{ $bankAccount->name }}</option>@endforeach</select>
             </label>
             <label class="full">Description<input name="notes" maxlength="255" placeholder="e.g. Internet bill"></label>
             <div class="full"><button class="btn" type="submit">Record expense</button></div>
@@ -217,17 +211,6 @@
             </table>
         </div>
         <p class="note">Expense entries are posted immediately to the general ledger.</p>
-    </x-card>
-</div>
-<div class="pane" data-p="notes">
-    <x-card title="Supplier credit and debit notes">
-        <div class="tbl"><table><thead><tr><th>Number</th><th>Related bill</th><th>Supplier</th><th>Type</th><th>Date</th><th class="r">Amount</th><th>Status</th></tr></thead><tbody>
-        @forelse ($invoices->whereIn('doc_kind', ['credit_note', 'debit_note']) as $note)
-            <tr><td><a href="{{ route('invoices.show', $note) }}">{{ $note->number }}</a></td><td>{{ $note->relatedInvoice?->number ?? '—' }}</td><td>{{ $note->contact?->name ?? '—' }}</td><td>{{ ucfirst(str_replace('_', ' ', $note->doc_kind)) }}</td><td>{{ $note->issue_date->format('d M Y') }}</td><td class="r">{{ number_format((float) $note->total, 3) }}</td><td>{{ ucfirst($note->status) }}</td></tr>
-        @empty
-            <tr><td colspan="7" class="empty-message">No credit or debit notes yet.</td></tr>
-        @endforelse
-        </tbody></table></div>
     </x-card>
 </div>
 @push('scripts')
