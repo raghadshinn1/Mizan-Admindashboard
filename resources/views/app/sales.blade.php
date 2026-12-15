@@ -123,7 +123,7 @@
         </div>
         <div class="tbl">
             <table>
-                <thead><tr><th>No.</th><th>Customer</th><th>Date</th><th>Due</th><th class="r">Amount ({{ $currency }})</th><th>Status</th><th>Action</th></tr></thead>
+                <thead><tr><th>No.</th><th>Customer</th><th>Date</th><th>Due</th><th class="r">Amount ({{ $currency }})</th><th>Status</th><th>Approved by</th><th>Action</th></tr></thead>
                 <tbody data-filter-rows>
                 @forelse ($invoices->where('doc_kind', 'invoice') as $invoice)
                     @php
@@ -137,6 +137,7 @@
                         <td>{{ $invoice->due_date->format('d M Y') }}</td>
                         <td class="r">{{ number_format((float) $invoice->total, 3) }}</td>
                         <td><span class="badge {{ in_array($status, ['open', 'paid'], true) ? 'ok' : ($status === 'voided' ? 'bad' : 'warn') }}">{{ ucfirst($status) }}</span></td>
+                        <td>{{ $invoice->approvedBy?->name ?? '—' }}</td>
                         <td>
                             @if (in_array($invoice->status, ['draft', 'pending'], true) && (auth()->user()->role === 'admin' || (auth()->user()->role === 'accountant' && (float) $invoice->total <= $approvalLimit)))
                                 @if ((int) $invoice->created_by !== (int) auth()->id())
@@ -157,7 +158,7 @@
                         </td>
                     </tr>
                 @empty
-                    <tr><td colspan="7" class="empty-message">No invoices yet. Create a draft to get started.</td></tr>
+                    <tr><td colspan="8" class="empty-message">No invoices yet. Create a draft to get started.</td></tr>
                 @endforelse
                 </tbody>
             </table>

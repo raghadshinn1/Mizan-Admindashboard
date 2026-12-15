@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\Account;
 use App\Models\Company;
 use App\Models\FiscalPeriod;
+use App\Models\Invoice;
 use App\Models\JournalEntry;
 use App\Models\JournalLine;
 use App\Models\User;
@@ -24,15 +25,39 @@ class AccountingService
             ->lockForUpdate()
             ->first();
 
+        $existingNumbers = match ($key) {
+            'SALE' => Invoice::query()
+                ->where('company_id', $companyId)
+                ->where('type', 'sales')
+                ->where('number', 'like', $prefix.'-'.$year.'-%')
+                ->pluck('number'),
+            'PURCH' => Invoice::query()
+                ->where('company_id', $companyId)
+                ->where('type', 'purchase')
+                ->where('number', 'like', $prefix.'-'.$year.'-%')
+                ->pluck('number'),
+            'JE' => JournalEntry::query()
+                ->where('company_id', $companyId)
+                ->where('entry_number', 'like', $prefix.'-'.$year.'-%')
+                ->pluck('entry_number'),
+            default => collect(),
+        };
+        $lastUsedNumber = $existingNumbers->map(function ($existingNumber) use ($prefix, $year): int {
+            $pattern = '/^'.preg_quote($prefix, '/').'-'.preg_quote((string) $year, '/').'-(\d+)$/';
+
+            return preg_match($pattern, (string) $existingNumber, $matches) === 1
+                ? (int) $matches[1]
+                : 0;
+        })->max() ?? 0;
+        $number = max((int) ($sequence?->last_number ?? 0), $lastUsedNumber) + 1;
+
         if ($sequence) {
-            $number = (int) $sequence->last_number + 1;
             NumberSequence::query()
                 ->where('company_id', $companyId)
                 ->where('seq_key', $key)
                 ->where('seq_year', $year)
                 ->update(['last_number' => $number]);
         } else {
-            $number = 1;
             NumberSequence::create([
                 'company_id' => $companyId,
                 'seq_key' => $key,

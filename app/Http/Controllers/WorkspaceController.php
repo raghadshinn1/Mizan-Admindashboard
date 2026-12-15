@@ -356,9 +356,20 @@ class WorkspaceController extends Controller
                 ->where('status', 'reviewed')
                 ->first();
             abort_unless((bool) $extraction, 404);
+            $extractedData = json_decode($extraction->reviewed_data, true) ?: [];
+            $supplierName = trim((string) ($extractedData['supplier_name'] ?? ''));
+            $matchingSuppliers = $supplierName === '' ? collect() : Contact::query()
+                ->where('company_id', auth()->user()->company_id)
+                ->whereIn('type', ['supplier', 'both'])
+                ->where('is_active', true)
+                ->whereRaw('LOWER(TRIM(name)) = ?', [strtolower($supplierName)])
+                ->limit(2)
+                ->pluck('id');
             $reviewedExtraction = [
                 'id' => $extraction->id,
-                'data' => json_decode($extraction->reviewed_data, true) ?: [],
+                'original_name' => $extraction->original_name,
+                'supplier_contact_id' => $matchingSuppliers->count() === 1 ? $matchingSuppliers->first() : null,
+                'data' => $extractedData,
             ];
         }
         $view->with('expenses', Payment::query()
@@ -387,6 +398,7 @@ class WorkspaceController extends Controller
                 ->with([
                     'contact:id,name',
                     'journalEntry:id,entry_number',
+                    'approvedBy:id,name',
                     'payments:id,invoice_id,kind,status,amount',
                 ])
                 ->where('company_id', $companyId)
@@ -418,7 +430,7 @@ class WorkspaceController extends Controller
                 ->with(['invoice:id,number,due_date,total,contact_id', 'invoice.contact:id,name'])
                 ->where('company_id', $companyId)
                 ->whereIn('status', ['draft', 'sent', 'cancelled', 'failed'])
-                ->orderByRaw("FIELD(status, 'draft', 'sent', 'cancelled', 'failed')")
+                ->orderByRaw("CASE status WHEN 'draft' THEN 0 WHEN 'sent' THEN 1 WHEN 'cancelled' THEN 2 WHEN 'failed' THEN 3 END")
                 ->orderByDesc('created_at')
                 ->limit(100)
                 ->get() : collect(),
@@ -642,12 +654,18 @@ class WorkspaceController extends Controller
             });
         } catch (\Illuminate\Database\QueryException $exception) {
             $message = $exception->getMessage();
-            if (str_contains($message, 'supplier_invoice_number') || str_contains($message, 'file_hash')) {
+            $duplicateSupplierNumber = str_contains($message, 'inv_supplier_no_normalized_unique')
+                || str_contains($message, 'inv_supplier_no_unique');
+            $duplicateAttachment = str_contains($message, 'inv_company_filehash_unique');
+            if ($duplicateSupplierNumber || $duplicateAttachment) {
                 if ($attachmentPath && $attachmentPath !== $extraction?->path) {
                     Storage::disk('local')->delete($attachmentPath);
                 }
+                $duplicateMessage = $duplicateAttachment
+                    ? 'This attachment is already linked to an invoice. Check Purchases before uploading it again.'
+                    : 'This supplier invoice number is already used. Check Purchases or correct the number from the document.';
                 throw \Illuminate\Validation\ValidationException::withMessages([
-                    'invoice_verification' => 'This supplier invoice number or attachment has already been used.',
+                    'invoice_verification' => $duplicateMessage,
                 ]);
             }
             throw $exception;

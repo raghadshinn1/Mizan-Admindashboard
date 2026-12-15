@@ -15,6 +15,7 @@ use App\Models\User;
 use App\Services\CompanySetupService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
@@ -57,6 +58,27 @@ class InvoiceApprovalWorkflowTest extends TestCase
         $this->assertSame('open', $invoice->status);
         $this->assertNotNull($invoice->journal_entry_id);
         $this->assertDatabaseHas('journal_entries', ['id' => $invoice->journal_entry_id, 'status' => 'posted']);
+
+        $this->get('/app/purchases')
+            ->assertOk()
+            ->assertSee($approver->name);
+    }
+
+    public function test_purchase_invoice_number_resumes_after_existing_invoices_when_sequence_is_missing(): void
+    {
+        $creator = $this->user('accountant');
+        $firstInvoice = $this->createPurchaseInvoice($creator, 100, 'SEQ-FIRST-001');
+
+        DB::table('number_sequences')
+            ->where('company_id', $this->company->id)
+            ->where('seq_key', 'PURCH')
+            ->where('seq_year', now()->year)
+            ->delete();
+
+        $secondInvoice = $this->createPurchaseInvoice($creator, 125, 'SEQ-SECOND-001');
+
+        $this->assertSame(sprintf('PI-%d-0001', now()->year), $firstInvoice->number);
+        $this->assertSame(sprintf('PI-%d-0002', now()->year), $secondInvoice->number);
     }
 
     public function test_only_admin_can_approve_invoice_over_company_limit(): void
@@ -160,6 +182,13 @@ class InvoiceApprovalWorkflowTest extends TestCase
                 ]],
             ])
             ->assertSessionHasErrors('invoice_verification');
+
+        $this->get('/app/purchases')
+            ->assertOk()
+            ->assertSeeInOrder([
+                'id="billCreateModal"',
+                '<p class="flash-error" role="alert">An attachment is required for invoices at or above the company receipt threshold.</p>',
+            ], false);
     }
 
     public function test_supplier_invoice_number_duplicates_are_checked_after_normalization(): void
@@ -236,6 +265,9 @@ class InvoiceApprovalWorkflowTest extends TestCase
                 'invoice_number' => 'OCR-EDITED-001',
                 'invoice_date' => now()->toDateString(),
                 'due_date' => now()->addDays(30)->toDateString(),
+                'supplier_name' => 'Demo Supplier',
+                'subtotal' => 100,
+                'tax_amount' => 16,
                 'total_amount' => 116,
             ]),
             'created_at' => now(),
@@ -246,6 +278,9 @@ class InvoiceApprovalWorkflowTest extends TestCase
             ->get('/app/purchases?extraction='.$extractionId)
             ->assertOk()
             ->assertSee('OCR-EDITED-001')
+            ->assertSee('value="'.$this->supplier->id.'" selected', false)
+            ->assertSee('AI source already attached: reviewed-source.pdf. No re-upload needed.')
+            ->assertSee('name="lines[0][unit_price]" min="0.001" max="999999999999.999" step="0.001" value="100.000" required', false)
             ->assertSee('name="extraction_id" value="'.$extractionId.'"', false);
 
         $this->actingAs($creator)

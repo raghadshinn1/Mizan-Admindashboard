@@ -20,7 +20,8 @@ a{color:inherit;text-decoration:none}
 .main{min-width:0}
 
 /* sidebar */
-#sidebar{background:var(--plum);color:var(--chalk);padding:22px 16px;position:sticky;top:0;height:100vh;overflow-y:auto;display:flex;flex-direction:column}
+#sidebar{background:var(--plum);color:var(--chalk);padding:22px 16px;position:sticky;top:0;height:100vh;overflow-y:auto;scrollbar-width:none;-ms-overflow-style:none;display:flex;flex-direction:column}
+#sidebar::-webkit-scrollbar{display:none}
 .logo{display:flex;align-items:center;gap:10px;font-size:22px;font-weight:800;padding:0 10px 10px}
 .logo i{width:26px;height:26px;border-radius:8px;background:linear-gradient(135deg,var(--wine),var(--dust));position:relative}
 .logo i:after{content:"";position:absolute;inset:7px 6px;border-top:3px solid var(--chalk);border-bottom:3px solid var(--chalk)}

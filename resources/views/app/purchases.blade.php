@@ -19,14 +19,33 @@
             <div><h2 id="billCreateTitle">Create supplier bill</h2><p>Enter the supplier and bill details.</p></div>
             <button class="workspace-modal__close" type="button" data-modal-close aria-label="Close dialog">×</button>
         </header>
+        @if ($errors->any() && old('kind') !== 'expense')
+            <p class="flash-error" role="alert">{{ $errors->first() }}</p>
+        @endif
     @php
         $defaultTaxRateId = $taxRates->firstWhere('rate', 16)?->id ?? $taxRates->first()?->id;
+        $extractedSubtotal = data_get($reviewedExtraction, 'data.subtotal');
+        $extractedTax = data_get($reviewedExtraction, 'data.tax_amount');
+        $extractedTotal = data_get($reviewedExtraction, 'data.total_amount');
+        if (! is_numeric($extractedSubtotal) && is_numeric($extractedTax) && is_numeric($extractedTotal)) {
+            $extractedSubtotal = (float) $extractedTotal - (float) $extractedTax;
+        }
+        $extractedTaxRate = is_numeric($extractedSubtotal) && (float) $extractedSubtotal > 0 && is_numeric($extractedTax)
+            ? (float) $extractedTax / (float) $extractedSubtotal * 100
+            : null;
+        $matchedTaxRate = $extractedTaxRate === null
+            ? null
+            : $taxRates->first(fn ($rate) => abs((float) $rate->rate - $extractedTaxRate) < 0.1);
+        $lineTaxRateId = $matchedTaxRate?->id ?? $defaultTaxRateId;
+        $extractedUnitPrice = is_numeric($extractedSubtotal) && (float) $extractedSubtotal > 0
+            ? number_format((float) $extractedSubtotal, 3, '.', '')
+            : '';
         $formLines = old('lines', [[
             'account_id' => $invoiceAccounts->first()?->id,
-            'tax_rate_id' => $defaultTaxRateId,
+            'tax_rate_id' => $lineTaxRateId,
             'description' => '',
             'quantity' => '1.000',
-            'unit_price' => '',
+            'unit_price' => $extractedUnitPrice,
         ]]);
     @endphp
     <form class="form create-form" method="POST" action="{{ route('invoices.store') }}" enctype="multipart/form-data" data-invoice-form>
@@ -37,7 +56,7 @@
             <select name="contact_id" required>
                 <option value="">Select a supplier</option>
                 @foreach ($contacts as $contact)
-                    <option value="{{ $contact->id }}" @selected(old('contact_id') == $contact->id)>{{ $contact->name }}</option>
+                    <option value="{{ $contact->id }}" @selected(old('contact_id', $reviewedExtraction['supplier_contact_id'] ?? '') == $contact->id)>{{ $contact->name }}</option>
                 @endforeach
             </select>
         </label>
@@ -45,11 +64,18 @@
         <label>Bill date<input type="date" name="issue_date" value="{{ old('issue_date', data_get($reviewedExtraction, 'data.invoice_date', now()->toDateString())) }}" required></label>
         <label>Due date<input type="date" name="due_date" value="{{ old('due_date', data_get($reviewedExtraction, 'data.due_date', now()->addDays(30)->toDateString())) }}" required></label>
         <label class="full">Supplier invoice attachment
-            <input type="file" name="invoice_file" accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp">
-            <small>Required for bills at or above {{ $currency }} {{ number_format($receiptThreshold, 3) }}.</small>
+            @if ($reviewedExtraction)
+                <small>AI source already attached: {{ $reviewedExtraction['original_name'] }}. No re-upload needed.</small>
+            @else
+                <input type="file" name="invoice_file" accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp">
+                <small>Required for bills at or above {{ $currency }} {{ number_format($receiptThreshold, 3) }}.</small>
+            @endif
         </label>
         <div class="full">
             <div class="invoice-lines-heading"><strong>Bill line items</strong><button class="btn ghost" type="button" data-invoice-line-add>+ Add line</button></div>
+            @if ($reviewedExtraction)
+                <small>AI-filled totals are summarized as one line. Enter a description and confirm the expense account; split the line if the source has multiple items.</small>
+            @endif
             <div class="invoice-lines" data-invoice-lines>
                 @foreach ($formLines as $index => $line)
                     <div class="invoice-line" data-invoice-line>
@@ -127,7 +153,7 @@
         </div>
         <div class="tbl">
             <table>
-                <thead><tr><th>No.</th><th>Supplier</th><th>Date</th><th>Due</th><th class="r">Amount ({{ $currency }})</th><th>Status</th><th>Action</th></tr></thead>
+                <thead><tr><th>No.</th><th>Supplier</th><th>Date</th><th>Due</th><th class="r">Amount ({{ $currency }})</th><th>Status</th><th>Approved by</th><th>Action</th></tr></thead>
                 <tbody data-filter-rows>
                 @forelse ($invoices->where('doc_kind', 'invoice') as $invoice)
                     @php
@@ -141,6 +167,7 @@
                         <td>{{ $invoice->due_date->format('d M Y') }}</td>
                         <td class="r">{{ number_format((float) $invoice->total, 3) }}</td>
                         <td><span class="badge {{ in_array($status, ['open', 'paid'], true) ? 'ok' : 'warn' }}">{{ ucfirst($status) }}</span></td>
+                        <td>{{ $invoice->approvedBy?->name ?? '—' }}</td>
                         <td>
                             @if (in_array($invoice->status, ['draft', 'pending'], true) && (auth()->user()->role === 'admin' || (auth()->user()->role === 'accountant' && (float) $invoice->total <= $approvalLimit)))
                                 @if ((int) $invoice->created_by !== (int) auth()->id())
@@ -161,7 +188,7 @@
                         </td>
                     </tr>
                 @empty
-                    <tr><td colspan="7" class="empty-message">No supplier bills recorded yet.</td></tr>
+                    <tr><td colspan="8" class="empty-message">No supplier bills recorded yet.</td></tr>
                 @endforelse
                 </tbody>
             </table>
