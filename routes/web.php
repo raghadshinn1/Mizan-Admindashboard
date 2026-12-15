@@ -57,6 +57,14 @@ Route::middleware(['auth', 'active.user', 'admin.role'])->get('/admin/dashboard'
 
 Route::middleware(['auth', 'active.user', 'owner.role'])->prefix('owner')->name('owner.')->group(function () {
     Route::get('dashboard', [OwnerController::class, 'dashboard'])->name('dashboard');
+    Route::get('companies', [OwnerController::class, 'companies'])->name('companies');
+    Route::get('company-admins', [OwnerController::class, 'companyAdmins'])->name('company-admins');
+    Route::get('users', [OwnerController::class, 'platformUsers'])->name('users');
+    Route::get('audit-log', [OwnerController::class, 'auditLog'])->name('audit-log');
+    Route::get('login-activity', [OwnerController::class, 'loginActivity'])->name('login-activity');
+    Route::get('subscriptions', [OwnerController::class, 'subscriptions'])->name('subscriptions');
+    Route::get('platform-invoices', [OwnerController::class, 'platformInvoices'])->name('platform-invoices');
+    Route::get('settings', [OwnerController::class, 'platformSettings'])->name('settings');
     Route::post('admins', [OwnerController::class, 'storeAdmin'])->name('admins.store');
     Route::patch('admins/{user}/status', [OwnerController::class, 'updateAdminStatus'])->name('admins.status');
     Route::get('company-applications', [CompanyApplicationController::class, 'index'])->name('company-applications.index');
@@ -107,6 +115,10 @@ Route::middleware(['auth', 'active.user', 'company.user'])->prefix('app')->group
     Route::post('reports/periods/{period}/reopen', [WorkspaceController::class, 'reopenPeriod'])->name('reports.periods.reopen');
     Route::put('company', [WorkspaceController::class, 'updateCompany'])->name('company.update');
     Route::post('users', [WorkspaceController::class, 'inviteUser'])->name('users.store');
+    Route::put('invoice-reminders/{reminder}', [\App\Http\Controllers\InvoiceReminderController::class, 'update'])
+        ->middleware('accountant.role')->name('invoice-reminders.update');
+    Route::post('invoice-reminders/{reminder}/send', [\App\Http\Controllers\InvoiceReminderController::class, 'send'])
+        ->middleware('accountant.role')->name('invoice-reminders.send');
 });
 
 require __DIR__.'/local_ai.php';

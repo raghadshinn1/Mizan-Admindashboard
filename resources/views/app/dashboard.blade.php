@@ -1,261 +1,189 @@
 @extends('layouts.dash')
 
 @section('title', 'Dashboard')
-@section('pageclass', 'bare')
-@section('bare', '1')
+@section('sub', 'Company overview and recent activity')
+@section('pageclass', 'dashboard-page')
 
 @push('head')
-    <link rel="stylesheet" href="{{ asset('css/dashboard-main.css') }}?v={{ filemtime(public_path('css/dashboard-main.css')) }}">
+<link rel="stylesheet" href="{{ asset('css/dashboard-main.css') }}?v={{ filemtime(public_path('css/dashboard-main.css')) }}">
 @endpush
 
 @section('content')
 @php
-    // Mini area chart for the KPI cards
-    $spark = function (array $values, string $class = '') {
-        $values = count($values) > 0 ? $values : [0];
-        $min = min($values);
-        $max = max($values);
-        $lastIndex = count($values) - 1;
-        $points = [];
-        foreach ($values as $index => $value) {
-            $x = $lastIndex === 0 ? 100 : round($index / $lastIndex * 200, 1);
-            $ratio = $max === $min ? 0.5 : ($value - $min) / ($max - $min);
-            $points[] = $x . ',' . round(46 - $ratio * 38, 1);
-        }
-        $line = 'M' . implode(' L', $points);
-
-        return '<svg class="dd-spark ' . $class . '" viewBox="0 0 200 50" preserveAspectRatio="none" aria-hidden="true">'
-             . '<path class="area" d="' . $line . ' L200,50 L0,50Z"/><path class="ln" d="' . $line . '"/></svg>';
-    };
-
-    // 12345.678 -> "12,345" + dimmed ".678"
-    $money = function ($value) {
-        [$int, $dec] = explode('.', number_format((float) $value, 3));
-        return e($int) . '<span class="dd-dec">.' . e($dec) . '</span>';
-    };
-
-    // 20000 -> 20k , 1500000 -> 1.5M
-    $short = function ($value) {
-        $value = (float) $value;
-        if ($value >= 1000000) {
-            return rtrim(rtrim(number_format($value / 1000000, 1), '0'), '.') . 'M';
-        }
-        if ($value >= 1000) {
-            return rtrim(rtrim(number_format($value / 1000, 1), '0'), '.') . 'k';
-        }
-        return number_format($value, 0);
-    };
-
-    $chartMonths = array_slice($months, -12);
-    $maxRevenue = count($months) ? max(array_column($months, 1)) : 0;
-    $chartMax = max(20000, ceil($maxRevenue / 20000) * 20000);
-    $chartStep = $chartMax / 3;
-    $currentMonthName = $today->format('M');
-    $periodStatus = $currentPeriod ? ucfirst($currentPeriod->status) : 'Not configured';
-    $firstName = explode(' ', trim(auth()->user()->name))[0];
-    $insight = $overdueCount > 0
-        ? "{$overdueCount} sales invoice(s) are overdue, with " . $currency . ' ' . number_format($receivables, 3) . ' in total outstanding receivables.'
-        : 'No sales invoices are currently overdue. Receivables: ' . $currency . ' ' . number_format($receivables, 3) . '.';
+    // ---- بدّليها ببيانات الـ Controller لاحقاً ----
+    $company  = 'Al-Noor Trading';
+    $balance  = 24093.00;
+    $income   = 8293.00;
+    $expenses = 305.00;
+    $bankName = 'Cairo Amman Bank';
+    $iban     = '4821';
+    $bars = [18,22,14,26,20,30,24,16,28,22,34,26,20,38,30,24,42,28,22,36,30,46,34,28,52,40,62,74,66,58];
+    $tx = [
+        ['Al-Rawabi Foods',  '+ JOD 1,160.00', '02 Apr 25', 'INV-0412', 'in'],
+        ['Zain Jordan',      '- JOD 58.00',    '02 Apr 25', 'EXP-0088', 'out'],
+        ['Petra Stationery', '- JOD 79.58',    '01 Apr 25', 'BILL-0231','out'],
+        ['Orange Jordan',    '+ JOD 2,340.00', '31 Mar 25', 'INV-0411', 'in'],
+        ['Amman Logistics',  '- JOD 234.25',   '28 Mar 25', 'BILL-0230','out'],
+        ['Hikma Pharma',     '+ JOD 910.00',   '27 Mar 25', 'INV-0410', 'in'],
+    ];
+    $team = [['Owner','Full access'],['Accountant','Reviews & approves'],['Auditor','Read-only']];
 @endphp
 
-<div class="dd">
+<div class="vd">
+  <div class="vd-grid">
 
-    {{-- Header --}}
-    <header class="dd-top">
-        <div>
-            <p class="dd-eyebrow">{{ $today->format('l, d M Y') }}</p>
-            <h1>Welcome back, {{ $firstName }}</h1>
+    {{-- ===== Cards ===== --}}
+    <section class="vd-cards" style="grid-area:cards">
+      <h3 class="vd-title">Bank accounts <a href="{{ route('payments') }}" class="vd-link">See all</a></h3>
+      <div class="vd-stack" id="cardStack">
+        <div class="vd-bc vd-bc--3"></div>
+        <div class="vd-bc vd-bc--2"></div>
+        <div class="vd-bc vd-bc--1">
+          <div class="vd-bc-top">
+            <b>{{ $bankName }}</b>
+            <span class="vd-mark"><i></i><i></i></span>
+          </div>
+          <div class="vd-chip"></div>
+          <div class="vd-bc-num">1234 5678 9009 {{ $iban }}</div>
+          <div class="vd-bc-bot"><span>{{ strtoupper($company) }}</span><span>JOD · VAT 16%</span></div>
         </div>
-        <div class="dd-ctl">
-            <span class="dd-chip"><svg class="icon" aria-hidden="true"><use href="#icon-calendar"></use></svg>{{ $periodLabel }}</span>
-            <a class="dd-bell" href="{{ route('sales') }}" aria-label="{{ $overdueCount }} overdue invoices">
-                <svg class="icon" aria-hidden="true"><use href="#icon-bell"></use></svg>
-                @if ($overdueCount > 0)<b>{{ $overdueCount }}</b>@endif
-            </a>
-        </div>
-    </header>
+      </div>
+    </section>
 
-    {{-- KPIs --}}
-    <section class="dd-kpis" aria-label="Key figures">
-        @foreach ($kpis as $k)
-            <article class="dd-card dd-kpi">
-                <div class="dd-kpi-head">
-                    <span>{{ $k[0] }}</span>
-                    <i class="dd-ico"><svg class="icon" aria-hidden="true"><use href="#icon-{{ $k[2] }}"></use></svg></i>
-                </div>
-                <h2><small class="dd-cur">{{ $currency }}</small>{!! $money($k[1]) !!}</h2>
-                <p class="dd-delta {{ $k[4] }}">{{ $k[3] }}</p>
-                {!! $spark($k[5], $k[6]) !!}
-            </article>
+    {{-- ===== Income ===== --}}
+    <section class="vd-card vd-sm" style="grid-area:inc">
+      <header><div><h4>Your Income</h4><small>Current month</small></div>
+        <a class="vd-ico" href="{{ route('sales') }}" aria-label="Open sales">{!! '<svg viewBox="0 0 24 24"><path d="M7 17 17 7M8 7h9v9"/></svg>' !!}</a></header>
+      <strong class="vd-num">JOD {{ number_format($income,2) }}</strong>
+      <svg class="vd-spark" viewBox="0 0 200 60" preserveAspectRatio="none">
+        <path class="vd-spark-line" d="M0,48 C20,46 30,40 50,38 S80,44 100,34 S130,16 150,24 S180,18 200,8"/>
+        <circle cx="100" cy="34" r="3.5"/><circle cx="150" cy="24" r="3.5"/>
+      </svg>
+    </section>
+
+    {{-- ===== Expenses ===== --}}
+    <section class="vd-card vd-sm" style="grid-area:exp">
+      <header><div><h4>Your Expenses</h4><small>Current month</small></div>
+        <a class="vd-ico" href="{{ route('purchases') }}#exp" aria-label="Open expenses">{!! '<svg viewBox="0 0 24 24"><path d="M7 17 17 7M8 7h9v9"/></svg>' !!}</a></header>
+      <strong class="vd-num">JOD {{ number_format($expenses,2) }}</strong>
+      <div class="vd-bars">
+        @foreach($bars as $i => $h)
+          <i style="height:{{ $h }}%" @class(['hot' => $i >= count($bars)-6])></i>
         @endforeach
+      </div>
     </section>
 
-    {{-- Revenue + Expenses --}}
-    <section class="dd-split">
-        <article class="dd-card dd-rev" aria-labelledby="ddRevTitle">
-            <div class="dd-ch">
-                <div>
-                    <h3 id="ddRevTitle">Revenue overview</h3>
-                    <small>{{ $today->year }} to date</small>
-                </div>
-                <span class="dd-live"><i></i>Live</span>
-            </div>
-
-            <div class="dd-stats">
-                <div class="dd-stat">
-                    <p>Total revenue</p>
-                    <strong>{{ $currency }} {!! $money($revTotal) !!}</strong>
-                    <span class="mut">Posted this year</span>
-                </div>
-                <div class="dd-stat">
-                    <p>Open receivables</p>
-                    <strong>{{ $currency }} {!! $money($receivables) !!}</strong>
-                    <span class="{{ $overdueCount > 0 ? 'down' : 'up' }}">{{ $overdueCount }} overdue invoices</span>
-                </div>
-            </div>
-
-            <div class="dd-chart">
-                <div class="dd-yaxis" aria-hidden="true">
-                    @for ($i = 3; $i >= 0; $i--)<span>{{ $short($chartStep * $i) }}</span>@endfor
-                </div>
-                <div class="dd-plot">
-                    <div class="dd-bars">
-                        @foreach ($chartMonths as $index => $month)
-                            @php $height = $chartMax > 0 ? max(0, min(100, $month[1] / $chartMax * 100)) : 0; @endphp
-                            <div class="dd-bar {{ $month[0] === $currentMonthName ? 'now' : '' }}"
-                                 style="--h:{{ round($height, 1) }}%;--i:{{ $index }}"
-                                 tabindex="0" role="img"
-                                 aria-label="{{ $month[0] }}: {{ $currency }} {{ number_format($month[1], 3) }}">
-                                <span class="dd-tip"><b>{{ $currency }} {{ number_format($month[1], 3) }}</b>{{ $month[0] }}</span>
-                                <i></i>
-                            </div>
-                        @endforeach
-                    </div>
-                </div>
-            </div>
-            <div class="dd-xaxis" aria-hidden="true">
-                @foreach ($chartMonths as $month)<span>{{ $month[0] }}</span>@endforeach
-            </div>
-
-            <div class="dd-foot">
-                <span>Last {{ count($chartMonths) }} months</span>
-                <a class="dd-link" href="{{ route('reports') }}">View details</a>
-            </div>
-        </article>
-
-        <article class="dd-card">
-            <div class="dd-ch">
-                <h3>Expense breakdown</h3>
-                <span class="dd-tag">This month</span>
-            </div>
-            <div class="dd-donut-wrap">
-                <div class="dd-donut" style="--g:conic-gradient({{ $conic }})" role="img" aria-label="Expense breakdown chart">
-                    <div class="dd-dm"><b>{{ $currency }} {{ number_format($catTotal, 3) }}</b><small>Posted expenses</small></div>
-                </div>
-            </div>
-            @if (count($cats))
-                <ul class="dd-lg">
-                    @foreach ($cats as $category)
-                        <li>
-                            <i style="background:{{ $category[2] }}"></i>
-                            <span>{{ $category[0] }}</span>
-                            <b>{{ $currency }} {{ number_format($category[1], 3) }}</b>
-                            <em>{{ number_format($category[1] / $catTotal * 100, 1) }}%</em>
-                        </li>
-                    @endforeach
-                </ul>
-            @else
-                <p class="mut dd-empty">No posted expenses this month.</p>
-            @endif
-        </article>
+    {{-- ===== Profile ===== --}}
+    <section class="vd-card vd-profile" style="grid-area:prof">
+      <header><h4>Company</h4>
+        <a class="vd-ico" href="{{ route('profile') }}" aria-label="Open profile">{!! '<svg viewBox="0 0 24 24"><path d="M7 17 17 7M8 7h9v9"/></svg>' !!}</a></header>
+      <div class="vd-avatar"><span>{{ strtoupper(substr($company,0,1)) }}</span></div>
+      <h2>{{ $company }}</h2>
+      <small>Total balance</small>
+      <strong class="vd-big">JOD {{ number_format($balance,2) }}</strong>
     </section>
 
-    {{-- Transactions + Cash + Glance --}}
-    <section class="dd-trio">
-        <article class="dd-card">
-            <div class="dd-ch">
-                <h3>Recent transactions</h3>
-                <a class="dd-link" href="{{ route('payments') }}">View all</a>
-            </div>
-            <ul class="dd-tx">
-                @forelse ($tx as $transaction)
-                    <li>
-                        <i class="dd-ico"><svg class="icon" aria-hidden="true"><use href="#icon-{{ $transaction[0] }}"></use></svg></i>
-                        <div><b>{{ $transaction[1] }}</b><small>{{ $transaction[2] }}</small></div>
-                        <div class="dd-ta">
-                            <b class="{{ str_starts_with($transaction[3], '+') ? 'up' : 'down' }}">{{ $transaction[3] }}</b>
-                            <small class="{{ $txClass[$transaction[4]] }}">{{ $transaction[4] }}</small>
-                        </div>
-                    </li>
-                @empty
-                    <li class="mut dd-empty">No payments have been recorded yet.</li>
-                @endforelse
-            </ul>
-        </article>
-
-        <article class="dd-card">
-            <div class="dd-ch">
-                <h3>Cash balance trend</h3>
-                <span class="dd-tag">This month</span>
-            </div>
-            <h2 class="dd-big">{{ $currency }} {!! $money($cashBalance) !!}</h2>
-            <p class="mut dd-sub">Posted balance in cash and bank accounts</p>
-            <div class="dd-cashplot">
-                <svg viewBox="0 0 300 150" preserveAspectRatio="none" aria-hidden="true">
-                    <defs>
-                        <linearGradient id="ddCash" x1="0" y1="0" x2="0" y2="1">
-                            <stop offset="0" stop-color="currentColor" stop-opacity=".32"/>
-                            <stop offset="1" stop-color="currentColor" stop-opacity="0"/>
-                        </linearGradient>
-                    </defs>
-                    <path class="area" d="{{ $flowLine }} L300,150 L0,150Z"/>
-                    <path class="ln" d="{{ $flowLine }}"/>
-                </svg>
-                <span class="dd-pin" style="top:{{ $lastTop }}%"></span>
-            </div>
-            <div class="dd-cfx">@foreach ($flowLabels as $label)<span>{{ $label }}</span>@endforeach</div>
-        </article>
-
-        <article class="dd-card">
-            <div class="dd-ch">
-                <h3>At a glance</h3>
-                <a class="dd-link" href="{{ route('reports') }}">Reports</a>
-            </div>
-            <ul class="dd-glance">
-                <li>
-                    <i class="dd-ico"><svg class="icon" aria-hidden="true"><use href="#icon-receipt"></use></svg></i>
-                    <span>Open receivables</span>
-                    <b>{{ $currency }} {{ number_format($receivables, 3) }}</b>
-                </li>
-                <li>
-                    <i class="dd-ico"><svg class="icon" aria-hidden="true"><use href="#icon-clock"></use></svg></i>
-                    <span>Overdue invoices</span>
-                    <b class="{{ $overdueCount > 0 ? 'down' : 'up' }}">{{ $overdueCount }}</b>
-                </li>
-                <li>
-                    <i class="dd-ico"><svg class="icon" aria-hidden="true"><use href="#icon-calendar"></use></svg></i>
-                    <span>Fiscal period</span>
-                    <b class="dd-pill">{{ $periodStatus }}</b>
-                </li>
-            </ul>
-        </article>
-    </section>
-
-    {{-- Insight banner --}}
-    <section class="dd-card dd-banner">
-        <div>
-            <span class="dd-banner-tag">Financial overview</span>
-            <h3>Where your business stands</h3>
-            <p>{{ $insight }}</p>
+    {{-- ===== Statistic ===== --}}
+    <section class="vd-card vd-stat" style="grid-area:stat">
+      <header>
+        <h4>Statistic</h4>
+        <div class="vd-pills">
+          <a class="vd-pill" href="{{ route('accounting') }}#coa">All accounts</a>
+          <a class="vd-pill" href="{{ route('sales') }}">Category: Sales</a>
+          <div class="vd-seg" id="range">
+            <button data-r="week" class="on">This week</button>
+            <button data-r="month">Month</button>
+            <button data-r="year">Year</button>
+          </div>
         </div>
-        <div class="dd-banner-act">
-            <a class="dd-btn" href="{{ route('reports') }}">
-                View detailed report
-                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>
-            </a>
-            <small>Updated {{ $periodLabel }}</small>
+      </header>
+      <div class="vd-chart">
+        <div class="vd-y"><span>10k</span><span>8k</span><span>6k</span><span>4k</span><span>2k</span><span>0</span></div>
+        <div class="vd-plot" id="plot">
+          <svg viewBox="0 0 640 220" preserveAspectRatio="none">
+            <defs><linearGradient id="gl" x1="0" x2="1"><stop offset="0" stop-color="#8FA4B0"/><stop offset=".5" stop-color="#fff"/><stop offset="1" stop-color="#D3A8C4"/></linearGradient></defs>
+            <path id="l3" class="vd-line l3"/><path id="l2" class="vd-line l2"/><path id="l1" class="vd-line l1"/>
+          </svg>
+          <div class="vd-tip" id="tip"><i></i><span><b>Peak</b><em id="tipv"></em></span></div>
+          <span class="vd-dot" id="dot"></span>
         </div>
+      </div>
+      <div class="vd-x" id="xlab"></div>
+      <div class="vd-legend"><span><i class="a"></i>Sales</span><span><i class="b"></i>Purchases</span><span><i class="c"></i>Net</span></div>
     </section>
 
+    {{-- ===== Transactions ===== --}}
+    <section class="vd-card vd-tx" style="grid-area:tx">
+      <header><h4>Transactions</h4><a href="{{ route('accounting') }}#je" class="vd-link">See all</a></header>
+      <ul>
+        @foreach($tx as [$name,$amt,$date,$ref,$dir])
+          <li>
+            <span class="vd-ini {{ $dir }}">{{ substr($name,0,1) }}</span>
+            <span class="vd-n">{{ $name }}</span>
+            <span class="vd-a {{ $dir }}">{{ $amt }}</span>
+            <span class="vd-d">{{ $date }}</span>
+            <span class="vd-r">{{ $ref }}</span>
+          </li>
+        @endforeach
+      </ul>
+    </section>
+
+    {{-- ===== Team ===== --}}
+    <section class="vd-card vd-team" id="team" style="grid-area:team">
+      <header><h4>Team members</h4>
+        @if (auth()->user()->role === 'admin')
+          <a href="{{ route('settings') }}#users" class="vd-switch">Manage users</a>
+        @else
+          <a href="#team" class="vd-switch">Team members</a>
+        @endif
+      </header>
+      <div class="vd-people">
+        @foreach($team as [$role,$desc])
+          <div><span class="vd-pa p{{ $loop->index }}">{{ substr($role,0,1) }}</span><small>{{ $role }}</small></div>
+        @endforeach
+      </div>
+    </section>
+
+  </div>
 </div>
+
+<script>
+(function(){
+  /* ---- 3D tilt للكروت ---- */
+  const st = document.getElementById('cardStack');
+  st.addEventListener('mousemove', e => {
+    const r = st.getBoundingClientRect();
+    const x = (e.clientX - r.left)/r.width - .5, y = (e.clientY - r.top)/r.height - .5;
+    st.style.setProperty('--ry', (x*16)+'deg');
+    st.style.setProperty('--rx', (-y*12)+'deg');
+  });
+  st.addEventListener('mouseleave', () => { st.style.setProperty('--ry','0deg'); st.style.setProperty('--rx','0deg'); });
+
+  /* ---- الرسم البياني ---- */
+  const D = {
+    week:  {x:['Mon','Tue','Wed','Thu','Fri','Sat','Sun'], a:[40,62,48,70,56,82,66], b:[22,30,26,34,24,40,28], c:[26,44,30,52,38,66,50], k:['4k','6.2k','4.8k','7k','5.6k','8.2k','6.6k']},
+    month: {x:['W1','W2','W3','W4','W5'], a:[50,64,58,78,70], b:[30,28,36,32,26], c:[34,48,40,62,56], k:['20k','25k','23k','31k','28k']},
+    year:  {x:['Jan','Mar','May','Jul','Sep','Nov'], a:[44,52,60,56,74,84], b:[28,34,30,38,32,36], c:[30,38,46,40,60,72], k:['9k','11k','13k','12k','16k','18k']}
+  };
+  const W=640,H=220;
+  const pts=(v)=>v.map((n,i)=>[i*(W/(v.length-1)), H-(n/100)*H*.9-8]);
+  const smooth=(p)=>{let d=`M${p[0]}`;for(let i=0;i<p.length-1;i++){
+    const p0=p[i-1]||p[i],p1=p[i],p2=p[i+1],p3=p[i+2]||p2;
+    d+=`C${p1[0]+(p2[0]-p0[0])/6},${p1[1]+(p2[1]-p0[1])/6},${p2[0]-(p3[0]-p1[0])/6},${p2[1]-(p3[1]-p1[1])/6},${p2}`}return d};
+  function draw(r){
+    const s=D[r], a=pts(s.a), b=pts(s.b), c=pts(s.c);
+    l1.setAttribute('d',smooth(a)); l2.setAttribute('d',smooth(b)); l3.setAttribute('d',smooth(c));
+    xlab.innerHTML=s.x.map(t=>`<span>${t}</span>`).join('');
+    const m=s.a.indexOf(Math.max(...s.a)), pt=a[m];
+    const lx=(pt[0]/W*100)+'%', ly=(pt[1]/H*100)+'%';
+    dot.style.left=lx; dot.style.top=ly; tip.style.left=lx; tip.style.top=ly;
+    tipv.textContent='+ JOD '+s.k[m];
+  }
+  document.querySelectorAll('#range button').forEach(btn=>btn.onclick=()=>{
+    document.querySelectorAll('#range button').forEach(x=>x.classList.remove('on'));
+    btn.classList.add('on'); draw(btn.dataset.r);
+  });
+  draw('week');
+})();
+</script>
 @endsection

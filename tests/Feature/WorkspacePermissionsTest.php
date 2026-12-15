@@ -101,7 +101,7 @@ class WorkspacePermissionsTest extends TestCase
             ->assertSessionDoesntHaveErrors('role');
     }
 
-    public function test_owner_can_open_platform_admin_management(): void
+    public function test_owner_can_open_company_admin_management(): void
     {
         Company::create(['name' => 'Northwind Ltd', 'currency_code' => 'JOD']);
         $owner = User::create([
@@ -114,10 +114,40 @@ class WorkspacePermissionsTest extends TestCase
         ]);
 
         $this->actingAs($owner)
-            ->get('/owner/dashboard')
+            ->get('/owner/company-admins')
             ->assertOk()
             ->assertSee('Northwind Ltd')
             ->assertSee('Add company admin');
+    }
+
+    public function test_owner_can_open_all_platform_pages(): void
+    {
+        Company::create(['name' => 'Northwind Ltd', 'currency_code' => 'JOD']);
+        $owner = User::create([
+            'company_id' => null,
+            'name' => 'Platform Owner',
+            'email' => 'owner@example.test',
+            'password' => 'owner-password',
+            'role' => 'owner',
+            'is_active' => true,
+        ]);
+
+        $this->actingAs($owner);
+
+        foreach ([
+            '/owner/dashboard',
+            '/owner/companies',
+            '/owner/company-applications',
+            '/owner/company-admins',
+            '/owner/users',
+            '/owner/audit-log',
+            '/owner/login-activity',
+            '/owner/subscriptions',
+            '/owner/platform-invoices',
+            '/owner/settings',
+        ] as $uri) {
+            $this->get($uri)->assertOk();
+        }
     }
 
     public function test_company_admin_cannot_open_platform_admin_management(): void

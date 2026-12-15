@@ -1,7 +1,24 @@
 @php
     $role = auth()->user()->role;
     if ($role === 'owner') {
-        $groups = ['Platform' => [['owner.dashboard', 'Company admins', 'users']]];
+        $groups = [
+            'Platform' => [
+                ['owner.dashboard', 'Overview', 'home'],
+                ['owner.companies', 'Companies', 'building'],
+                ['owner.company-applications.index', 'Applications', 'file-text'],
+                ['owner.company-admins', 'Company admins', 'users'],
+                ['owner.users', 'Platform users', 'user'],
+            ],
+            'Security' => [
+                ['owner.audit-log', 'Audit log', 'lock'],
+                ['owner.login-activity', 'Login activity', 'clock'],
+            ],
+            'Billing' => [
+                ['owner.subscriptions', 'Subscriptions', 'credit-card'],
+                ['owner.platform-invoices', 'Platform invoices', 'receipt'],
+            ],
+            'Settings' => [['owner.settings', 'Platform settings', 'settings']],
+        ];
     } else {
     $transactions = [['sales', 'Sales', 'receipt'], ['purchases', 'Purchases', 'shopping-cart']];
     if ($role !== 'viewer') {
@@ -26,8 +43,11 @@
         @foreach ($groups as $name => $items)
             <div class="sec">{{ $name }}</div>
             @foreach ($items as [$route, $label, $icon])
-                <a href="{{ route($route) }}" @class(['on' => request()->routeIs($route) || ($role === 'owner' && $route === 'owner.dashboard')]) @if (request()->routeIs($route) || ($role === 'owner' && $route === 'owner.dashboard')) aria-current="page" @endif>
+                <a href="{{ route($route) }}" @class(['on' => request()->routeIs($route)]) @if (request()->routeIs($route)) aria-current="page" @endif>
                     <svg class="nav-icon" aria-hidden="true"><use href="#icon-{{ $icon }}"></use></svg>{{ $label }}
+                    @if ($role === 'owner' && $route === 'owner.company-applications.index' && $pendingApplicationCount > 0)
+                        <span class="nav-count">{{ $pendingApplicationCount }}</span>
+                    @endif
                 </a>
             @endforeach
         @endforeach

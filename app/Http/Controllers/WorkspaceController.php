@@ -12,6 +12,7 @@ use App\Models\Contact;
 use App\Models\FiscalPeriod;
 use App\Models\Invoice;
 use App\Models\InvoiceLine;
+use App\Models\InvoiceReminder;
 use App\Models\JournalEntry;
 use App\Models\JournalLine;
 use App\Models\Payment;
@@ -19,6 +20,7 @@ use App\Models\TaxRate;
 use App\Models\User;
 use App\Services\AccountingService;
 use App\Services\AuditTrailService;
+use App\Services\InvoiceVerificationService;
 use Carbon\Carbon;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -342,9 +344,23 @@ class WorkspaceController extends Controller
         return $this->invoiceList('sales');
     }
 
-    public function purchases(): View
+    public function purchases(Request $request): View
     {
         $view = $this->invoiceList('purchase');
+        $reviewedExtraction = null;
+        if ($request->filled('extraction')) {
+            $extraction = DB::table('local_invoice_extractions')
+                ->where('id', $request->integer('extraction'))
+                ->where('company_id', auth()->user()->company_id)
+                ->where('user_id', auth()->id())
+                ->where('status', 'reviewed')
+                ->first();
+            abort_unless((bool) $extraction, 404);
+            $reviewedExtraction = [
+                'id' => $extraction->id,
+                'data' => json_decode($extraction->reviewed_data, true) ?: [],
+            ];
+        }
         $view->with('expenses', Payment::query()
             ->with('account:id,name')
             ->where('company_id', auth()->user()->company_id)
@@ -355,7 +371,8 @@ class WorkspaceController extends Controller
             ->with('bankAccounts', BankAccount::query()
                 ->where('company_id', auth()->user()->company_id)
                 ->orderBy('name')
-                ->get(['id', 'name']));
+                ->get(['id', 'name']))
+            ->with('reviewedExtraction', $reviewedExtraction);
 
         return $view;
     }
@@ -396,6 +413,15 @@ class WorkspaceController extends Controller
                 ->get(['id', 'code', 'name']),
             'currency' => Company::query()->whereKey($companyId)->value('currency_code') ?? 'JOD',
             'approvalLimit' => (float) (Company::query()->whereKey($companyId)->value('approval_limit') ?? 5000),
+            'receiptThreshold' => (float) (Company::query()->whereKey($companyId)->value('receipt_threshold') ?? 50),
+            'reminders' => $type === 'sales' ? InvoiceReminder::query()
+                ->with(['invoice:id,number,due_date,total,contact_id', 'invoice.contact:id,name'])
+                ->where('company_id', $companyId)
+                ->whereIn('status', ['draft', 'sent', 'cancelled', 'failed'])
+                ->orderByRaw("FIELD(status, 'draft', 'sent', 'cancelled', 'failed')")
+                ->orderByDesc('created_at')
+                ->limit(100)
+                ->get() : collect(),
         ]);
     }
 
@@ -411,7 +437,8 @@ class WorkspaceController extends Controller
     public function storeInvoice(
         Request $request,
         AccountingService $accounting,
-        AuditTrailService $audit
+        AuditTrailService $audit,
+        InvoiceVerificationService $verifier
     ) {
         $this->requireAccountant();
         $companyId = (int) auth()->user()->company_id;
@@ -421,11 +448,12 @@ class WorkspaceController extends Controller
 
         $data = $request->validate([
             'contact_id' => ['required', 'integer'],
-            'supplier_invoice_number' => ['nullable', 'string', 'max:60'],
+            'supplier_invoice_number' => [Rule::requiredIf($type === 'purchase'), 'nullable', 'string', 'max:60'],
             'issue_date' => ['required', 'date'],
             'due_date' => ['required', 'date', 'after_or_equal:issue_date'],
             'source' => ['nullable', Rule::in(['ai_capture'])],
-            'invoice_file' => [Rule::requiredIf($request->input('source') === 'ai_capture'), 'nullable', 'file', 'mimes:pdf,jpg,jpeg,png,webp', 'max:10240'],
+            'extraction_id' => ['nullable', 'integer'],
+            'invoice_file' => [Rule::requiredIf($request->input('source') === 'ai_capture' && ! $request->filled('extraction_id')), 'nullable', 'file', 'mimes:pdf,jpg,jpeg,png,webp', 'max:10240'],
             'lines' => ['required', 'array', 'min:1', 'max:30'],
             'lines.*.account_id' => [
                 'required',
@@ -445,6 +473,32 @@ class WorkspaceController extends Controller
             'lines.*.quantity' => ['required', 'numeric', 'min:0.001', 'max:999999999999.999'],
             'lines.*.unit_price' => ['required', 'numeric', 'gt:0', 'max:999999999999.999'],
         ]);
+
+        $extraction = null;
+        $ocrExtracted = null;
+        $extractionFileHash = null;
+        if ($request->filled('extraction_id')) {
+            $extraction = DB::table('local_invoice_extractions')
+                ->where('id', $data['extraction_id'])
+                ->where('company_id', $companyId)
+                ->where('user_id', $request->user()->id)
+                ->where('status', 'reviewed')
+                ->first();
+            abort_unless((bool) $extraction, 404);
+            if ($request->hasFile('invoice_file')) {
+                throw \Illuminate\Validation\ValidationException::withMessages([
+                    'invoice_file' => 'Choose an existing extraction or upload a new file, not both.',
+                ]);
+            }
+            abort_unless(Storage::disk('local')->exists($extraction->path), 404);
+            $extractionFileHash = hash_file('sha256', Storage::disk('local')->path($extraction->path)) ?: null;
+            $originalExtraction = json_decode($extraction->result, true)['data'] ?? [];
+            $ocrExtracted = array_filter([
+                'supplier_invoice_number' => $originalExtraction['invoice_number'] ?? null,
+                'issue_date' => $originalExtraction['invoice_date'] ?? null,
+                'total' => $originalExtraction['total_amount'] ?? null,
+            ], static fn ($value) => $value !== null && $value !== '');
+        }
 
         $contactType = $type === 'sales' ? 'customer' : 'supplier';
         $contactExists = Contact::query()
@@ -500,13 +554,34 @@ class WorkspaceController extends Controller
                 'lines' => 'The invoice total exceeds the supported amount.',
             ]);
         }
+        $verification = null;
+        if ($type === 'purchase') {
+            $verification = $verifier->verify([
+                'contact_id' => $data['contact_id'],
+                'supplier_invoice_number' => $data['supplier_invoice_number'],
+                'issue_date' => $data['issue_date'],
+                'subtotal' => $subtotal,
+                'tax_total' => $taxTotal,
+                'total' => $total,
+                'lines' => $invoiceLines,
+                'existing_file_hash' => $extractionFileHash,
+                'ocr_extracted' => $ocrExtracted,
+            ], $request->file('invoice_file'), $companyId);
+
+            if ($verification['errors']) {
+                throw \Illuminate\Validation\ValidationException::withMessages([
+                    'invoice_verification' => $verification['errors'],
+                ]);
+            }
+        }
         $user = $request->user();
-        $attachmentPath = null;
+        $attachmentPath = $extraction?->path;
         if ($request->hasFile('invoice_file')) {
             $attachmentPath = $request->file('invoice_file')->store('private/invoices', 'local');
         }
 
-        DB::transaction(function () use ($companyId, $type, $data, $accounting, $audit, $invoiceLines, $subtotal, $taxTotal, $total, $user, $attachmentPath) {
+        try {
+            DB::transaction(function () use ($companyId, $type, $data, $accounting, $audit, $invoiceLines, $subtotal, $taxTotal, $total, $user, $attachmentPath, $verification, $ocrExtracted) {
             $number = $accounting->nextNumber(
                 $companyId,
                 $type === 'sales' ? 'SALE' : 'PURCH',
@@ -521,6 +596,9 @@ class WorkspaceController extends Controller
                 'contact_id' => $data['contact_id'],
                 'number' => $number,
                 'supplier_invoice_number' => $data['supplier_invoice_number'] ?? null,
+                'supplier_invoice_number_normalized' => $type === 'purchase'
+                    ? InvoiceVerificationService::normalizeNumber((string) $data['supplier_invoice_number'])
+                    : null,
                 'issue_date' => $data['issue_date'],
                 'due_date' => $data['due_date'],
                 'subtotal' => $subtotal,
@@ -528,6 +606,10 @@ class WorkspaceController extends Controller
                 'total' => $total,
                 'status' => 'draft',
                 'attachment_path' => $attachmentPath,
+                'file_hash' => $verification['file_hash'] ?? null,
+                'risk_score' => $verification['risk_score'] ?? 0,
+                'risk_flags' => $verification['warnings'] ?? [],
+                'ocr_extracted' => $ocrExtracted,
                 'created_by' => $user->id,
                 'created_at' => now(),
             ]);
@@ -557,7 +639,19 @@ class WorkspaceController extends Controller
                     'tax_amount' => number_format($line['tax_amount'], 3, '.', ''),
                 ], $invoiceLines),
             ]);
-        });
+            });
+        } catch (\Illuminate\Database\QueryException $exception) {
+            $message = $exception->getMessage();
+            if (str_contains($message, 'supplier_invoice_number') || str_contains($message, 'file_hash')) {
+                if ($attachmentPath && $attachmentPath !== $extraction?->path) {
+                    Storage::disk('local')->delete($attachmentPath);
+                }
+                throw \Illuminate\Validation\ValidationException::withMessages([
+                    'invoice_verification' => 'This supplier invoice number or attachment has already been used.',
+                ]);
+            }
+            throw $exception;
+        }
 
         if ($request->expectsJson()) {
             return response()->json([
@@ -586,7 +680,7 @@ class WorkspaceController extends Controller
         return redirect()->route('invoices.show', $invoice);
     }
 
-    public function updateDraftInvoice(Request $request, Invoice $invoice, AuditTrailService $audit): RedirectResponse
+    public function updateDraftInvoice(Request $request, Invoice $invoice, AuditTrailService $audit, InvoiceVerificationService $verifier): RedirectResponse
     {
         $this->requireAccountant();
         $companyId = (int) auth()->user()->company_id;
@@ -635,16 +729,43 @@ class WorkspaceController extends Controller
         $subtotal = round($subtotal, 3);
         $taxTotal = round($taxTotal, 3);
 
-        DB::transaction(function () use ($invoice, $data, $subtotal, $taxTotal, $lineData, $companyId, $audit): void {
+        $verification = null;
+        if ($invoice->type === 'purchase') {
+            $verification = $verifier->verify([
+                'invoice_id' => $invoice->id,
+                'existing_file_hash' => $invoice->file_hash,
+                'contact_id' => $data['contact_id'],
+                'supplier_invoice_number' => $data['supplier_invoice_number'] ?? null,
+                'issue_date' => $data['issue_date'],
+                'subtotal' => $subtotal,
+                'tax_total' => $taxTotal,
+                'total' => round($subtotal + $taxTotal, 3),
+                'lines' => $lineData,
+                'ocr_extracted' => $invoice->ocr_extracted,
+            ], null, $companyId);
+
+            if ($verification['errors']) {
+                throw \Illuminate\Validation\ValidationException::withMessages([
+                    'invoice_verification' => $verification['errors'],
+                ]);
+            }
+        }
+
+        DB::transaction(function () use ($invoice, $data, $subtotal, $taxTotal, $lineData, $companyId, $audit, $verification): void {
             $oldData = $invoice->only(['supplier_invoice_number', 'issue_date', 'due_date', 'subtotal', 'tax_total', 'total']);
             $invoice->update([
                 'contact_id' => $data['contact_id'],
                 'supplier_invoice_number' => $data['supplier_invoice_number'] ?? null,
+                'supplier_invoice_number_normalized' => $invoice->type === 'purchase'
+                    ? InvoiceVerificationService::normalizeNumber((string) $data['supplier_invoice_number'])
+                    : null,
                 'issue_date' => $data['issue_date'],
                 'due_date' => $data['due_date'],
                 'subtotal' => $subtotal,
                 'tax_total' => $taxTotal,
                 'total' => round($subtotal + $taxTotal, 3),
+                'risk_score' => $verification['risk_score'] ?? $invoice->risk_score,
+                'risk_flags' => $verification['warnings'] ?? $invoice->risk_flags,
             ]);
             $invoice->lines()->delete();
             foreach ($lineData as $line) {
