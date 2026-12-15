@@ -9,6 +9,7 @@ use App\Models\Contact;
 use App\Models\FiscalPeriod;
 use App\Models\Invoice;
 use App\Models\InvoiceLine;
+use App\Models\InvoiceReminder;
 use App\Models\Payment;
 use App\Models\TaxRate;
 use App\Models\User;
@@ -296,6 +297,42 @@ class DatabaseSeeder extends Seeder
 
             $seedPayment('RCPT-2026-001', 'payment_in', $sales1, $sales1->contact, 1000, 'bank_transfer', $today->copy()->subDays(8)->toDateString(), 'Partial collection for SI-2026-0001');
             $seedPayment('RCPT-2026-002', 'payment_in', $sales2, $sales2->contact, (float) $sales2->total, 'cliq', $today->copy()->subDays(3)->toDateString(), 'Full collection for SI-2026-0002');
+
+            $sales1->update(['due_date' => $today->copy()->subDays(7)->toDateString()]);
+            $sales3->update(['due_date' => $today->copy()->subDays(4)->toDateString()]);
+            $outstanding = max(0, (float) $sales1->total - 1000);
+            InvoiceReminder::updateOrCreate(
+                ['company_id' => $company->id, 'invoice_id' => $sales1->id, 'status' => 'draft'],
+                [
+                    'created_by' => $accountant->id,
+                    'recipient_email' => $sales1->contact->email ?: 'accounts@amman-tech.jo',
+                    'subject' => 'Friendly payment reminder - ' . $sales1->number,
+                    'body' => 'Dear ' . ($sales1->contact->name ?: 'Valued customer') . ",\n\nThis is a friendly reminder that invoice {$sales1->number} was due on "
+                        . $today->copy()->subDays(7)->format('d M Y')
+                        . " and has an outstanding balance of JOD " . number_format($outstanding, 3)
+                        . ".\n\nPlease arrange the remaining payment at your earliest convenience.",
+                    'tone' => 'professional',
+                    'days_overdue' => 7,
+                    'outstanding_amount' => number_format($outstanding, 3, '.', ''),
+                ]
+            );
+
+            InvoiceReminder::updateOrCreate(
+                ['company_id' => $company->id, 'invoice_id' => $sales3->id, 'status' => 'draft'],
+                [
+                    'created_by' => $accountant->id,
+                    'recipient_email' => $sales3->contact->email ?: 'billing@petra-trading.jo',
+                    'subject' => 'Review required: overdue invoice ' . $sales3->number,
+                    'body' => 'Dear ' . ($sales3->contact->name ?: 'Valued customer') . ",\n\nA payment remains outstanding for invoice {$sales3->number}. The outstanding balance is JOD "
+                        . number_format((float) $sales3->total, 3)
+                        . ". Please review the balance and confirm when payment will be made.",
+                    'tone' => 'professional',
+                    'days_overdue' => 4,
+                    'outstanding_amount' => number_format((float) $sales3->total, 3, '.', ''),
+                    'reviewed_by' => $admin->id,
+                    'reviewed_at' => now(),
+                ]
+            );
             $seedPayment('PAY-2026-001', 'payment_out', $purchase1, $purchase1->contact, (float) $purchase1->total, 'bank_transfer', $today->copy()->subDays(5)->toDateString(), 'Payment for PI-2026-0001');
             $seedPayment('EXP-2026-001', 'expense', null, $suppliers->get(1), 85, 'card', $today->copy()->subDays(2)->toDateString(), 'Courier and delivery charges');
 
