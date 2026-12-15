@@ -41,6 +41,8 @@ class Invoice extends Model
         'file_hash',
         'risk_score',
         'risk_flags',
+        'supplier_invoice_number_normalized',
+        'ocr_extracted',
     ];
 
     protected function casts(): array
@@ -54,6 +56,7 @@ class Invoice extends Model
             'approved_at' => 'datetime',
             'voided_at' => 'datetime',
             'created_at' => 'datetime',
+            'ocr_extracted' => 'array',
             'risk_flags' => 'array',
         ];
     }

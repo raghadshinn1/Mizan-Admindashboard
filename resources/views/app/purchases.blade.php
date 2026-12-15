@@ -13,7 +13,7 @@
 @endif
 
 @if (auth()->user()->role !== 'viewer')
-<dialog class="workspace-modal workspace-modal--wide" id="billCreateModal" aria-labelledby="billCreateTitle" @if ($errors->any() && old('kind') !== 'expense') data-modal-autoshow @endif>
+<dialog class="workspace-modal workspace-modal--wide" id="billCreateModal" aria-labelledby="billCreateTitle" @if ($reviewedExtraction || ($errors->any() && old('kind') !== 'expense')) data-modal-autoshow @endif>
     <div class="workspace-modal__surface">
         <header class="workspace-modal__header">
             <div><h2 id="billCreateTitle">Create supplier bill</h2><p>Enter the supplier and bill details.</p></div>
@@ -29,9 +29,10 @@
             'unit_price' => '',
         ]]);
     @endphp
-    <form class="form create-form" method="POST" action="{{ route('invoices.store') }}" data-invoice-form>
+    <form class="form create-form" method="POST" action="{{ route('invoices.store') }}" enctype="multipart/form-data" data-invoice-form>
         @csrf
         <input type="hidden" name="type" value="purchase">
+        @if ($reviewedExtraction)<input type="hidden" name="extraction_id" value="{{ $reviewedExtraction['id'] }}">@endif
         <label>Supplier
             <select name="contact_id" required>
                 <option value="">Select a supplier</option>
@@ -40,8 +41,13 @@
                 @endforeach
             </select>
         </label>
-        <label>Bill date<input type="date" name="issue_date" value="{{ old('issue_date', now()->toDateString()) }}" required></label>
-        <label>Due date<input type="date" name="due_date" value="{{ old('due_date', now()->addDays(30)->toDateString()) }}" required></label>
+        <label>Supplier invoice number<input name="supplier_invoice_number" value="{{ old('supplier_invoice_number', data_get($reviewedExtraction, 'data.invoice_number')) }}" maxlength="60" required></label>
+        <label>Bill date<input type="date" name="issue_date" value="{{ old('issue_date', data_get($reviewedExtraction, 'data.invoice_date', now()->toDateString())) }}" required></label>
+        <label>Due date<input type="date" name="due_date" value="{{ old('due_date', data_get($reviewedExtraction, 'data.due_date', now()->addDays(30)->toDateString())) }}" required></label>
+        <label class="full">Supplier invoice attachment
+            <input type="file" name="invoice_file" accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp">
+            <small>Required for bills at or above {{ $currency }} {{ number_format($receiptThreshold, 3) }}.</small>
+        </label>
         <div class="full">
             <div class="invoice-lines-heading"><strong>Bill line items</strong><button class="btn ghost" type="button" data-invoice-line-add>+ Add line</button></div>
             <div class="invoice-lines" data-invoice-lines>

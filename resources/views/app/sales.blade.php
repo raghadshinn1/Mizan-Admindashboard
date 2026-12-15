@@ -105,6 +105,7 @@
     <div class="tabs" data-tabs>
         <button class="on" type="button" data-t="inv">Invoices</button>
         <button type="button" data-t="cn">Credit notes</button>
+        <button type="button" data-t="reminders">Reminders <span class="badge warn">{{ $reminders->where('status', 'draft')->count() }}</span></button>
     </div>
 </div>
 
@@ -168,6 +169,42 @@
 <div class="pane" data-p="cn">
     <x-card title="Credit notes">
         <p class="empty-message">Credit note creation is not enabled yet. Existing credit notes will appear here when the workflow is added.</p>
+    </x-card>
+</div>
+
+<div class="pane" data-p="reminders">
+    <x-card title="Overdue follow-up drafts">
+        @forelse ($reminders as $reminder)
+            <article class="reminder-draft" style="border:1px solid var(--line);border-radius:8px;padding:16px;margin-bottom:12px">
+                <div style="display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:12px">
+                    <div><strong>{{ $reminder->invoice?->number ?? 'Invoice' }}</strong><small style="display:block;color:var(--mut)">{{ $reminder->invoice?->contact?->name }}</small></div>
+                    <span class="badge {{ $reminder->status === 'sent' ? 'ok' : ($reminder->status === 'draft' ? 'warn' : 'mute') }}">{{ ucfirst($reminder->status) }}</span>
+                </div>
+                <p style="margin:0 0 12px;color:var(--mut);font-size:13px">{{ $reminder->days_overdue }} days overdue · {{ $currency }} {{ number_format((float) $reminder->outstanding_amount, 3) }}</p>
+                @if ($reminder->status === 'draft')
+                    <form method="POST" action="{{ route('invoice-reminders.update', $reminder) }}" class="reminder-form">
+                        @csrf @method('PUT')
+                        <div class="form" style="max-width:none">
+                            <label>Email<input type="email" name="recipient_email" value="{{ old('recipient_email', $reminder->recipient_email) }}" required></label>
+                            <label>Subject<input name="subject" value="{{ old('subject', $reminder->subject) }}" maxlength="255" required></label>
+                            <label class="full">Message<textarea name="body" rows="7" maxlength="10000" required>{{ old('body', $reminder->body) }}</textarea></label>
+                        </div>
+                        <div class="row-actions"><button class="btn ghost" type="submit">Save draft</button></div>
+                    </form>
+                    @if ($reminder->reviewed_at)
+                        <form method="POST" action="{{ route('invoice-reminders.send', $reminder) }}" style="margin-top:-46px;text-align:right" onsubmit="return confirm('Send this reminder to the customer?')">
+                            @csrf
+                            <button class="btn" type="submit">Approve & send</button>
+                        </form>
+                    @endif
+                @else
+                    <strong>{{ $reminder->subject }}</strong>
+                    <p style="white-space:pre-wrap;margin-top:8px">{{ $reminder->body }}</p>
+                @endif
+            </article>
+        @empty
+            <p class="empty-message">No overdue reminder drafts yet.</p>
+        @endforelse
     </x-card>
 </div>
 @endsection

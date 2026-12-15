@@ -50,6 +50,7 @@
                     <div class="review-grid" id="reviewFields"></div>
                     <div class="panel-actions">
                         <button type="submit" class="local-ai-button primary" id="saveButton" disabled>Save review draft</button>
+                        <button type="button" class="local-ai-button" id="createBillButton" disabled>Continue to supplier bill</button>
                         <button type="button" class="local-ai-button" id="exportButton" disabled>Export JSON</button>
                     </div>
                 </form>
@@ -64,11 +65,12 @@
 <script>
 'use strict';
 const base = @json(url('/workspace/local-ai'));
+const purchaseUrl = @json(route('purchases'));
 const csrf = document.querySelector('meta[name="csrf-token"]').content;
 const keys = ['invoice_number','invoice_date','due_date','supplier_name','customer_name','subtotal','tax_amount','total_amount','currency'];
 const labels = {invoice_number:'Invoice number',invoice_date:'Invoice date',due_date:'Due date',supplier_name:'Supplier name',customer_name:'Customer name',subtotal:'Subtotal',tax_amount:'Tax amount',total_amount:'Total amount',currency:'Currency'};
 const $ = id => document.getElementById(id);
-let file = null, extractionId = null, previewUrl = null, pollTimer = null, pollStart = 0, token = 0, canReview = false, busy = false;
+let file = null, extractionId = null, previewUrl = null, pollTimer = null, pollStart = 0, token = 0, canReview = false, canCreateBill = false, busy = false;
 
 for (const key of keys) {
     const wrapper = document.createElement('div');
@@ -83,7 +85,13 @@ for (const key of keys) {
     if (key.endsWith('_date')) input.type = 'date';
     else if (['subtotal','tax_amount','total_amount'].includes(key)) { input.type = 'number'; input.step = '0.0001'; input.min = '0'; }
     else if (key === 'currency') { input.maxLength = 3; input.pattern = '[A-Z]{3}'; input.addEventListener('input', () => input.value = input.value.toUpperCase()); }
-    input.addEventListener('input', () => { if (canReview) setStatus('Unsaved changes', 'ready'); });
+    input.addEventListener('input', () => {
+        if (canReview) {
+            canCreateBill = false;
+            setBusy(false);
+            setStatus('Unsaved changes', 'ready');
+        }
+    });
     wrapper.append(label, input);
     $('reviewFields').append(wrapper);
 }
@@ -98,6 +106,7 @@ function setBusy(value) {
     busy = value;
     $('extractButton').disabled = value || !file;
     $('saveButton').disabled = value || !canReview;
+    $('createBillButton').disabled = value || !canCreateBill;
     $('exportButton').disabled = value || !canReview;
 }
 
@@ -114,6 +123,7 @@ async function api(path, options = {}) {
 
 function clearReview() {
     canReview = false;
+    canCreateBill = false;
     keys.forEach(key => { $(key).value = ''; $(key).classList.remove('flagged'); });
     $('warnings').replaceChildren();
     $('rawText').textContent = '';
@@ -175,6 +185,7 @@ async function poll(expected) {
         for (const warning of result.warnings || []) { const item = document.createElement('li'); item.textContent = warning; warnings.append(item); }
         $('warnings').replaceChildren(warnings);
         canReview = true;
+        canCreateBill = row.status === 'reviewed';
         setStatus(row.status === 'reviewed' ? 'Review draft saved' : 'Ready for review', 'ready');
         setBusy(false);
     } catch (error) {
@@ -219,12 +230,20 @@ $('reviewForm').addEventListener('submit', async event => {
     const values = Object.fromEntries(keys.map(key => [key, $(key).value.trim() || null]));
     try {
         await api('/extractions/' + extractionId + '/review', {method:'PUT', headers:{'Content-Type':'application/json'}, body:JSON.stringify(values)});
-        if (expected === token) setStatus('Review draft saved', 'ready');
+        if (expected === token) {
+            canCreateBill = true;
+            setStatus('Review draft saved', 'ready');
+        }
     } catch (error) {
         if (expected === token) setStatus(error.message, 'error');
     } finally {
         if (expected === token) setBusy(false);
     }
+});
+
+$('createBillButton').addEventListener('click', () => {
+    if (!extractionId || !canCreateBill) return;
+    window.location.assign(purchaseUrl + '?extraction=' + encodeURIComponent(extractionId));
 });
 
 $('exportButton').addEventListener('click', () => {

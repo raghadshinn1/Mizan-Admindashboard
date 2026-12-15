@@ -7,6 +7,7 @@ use App\Models\BankAccount;
 use App\Models\BankReconciliation;
 use App\Models\Company;
 use App\Models\Contact;
+use App\Models\FiscalPeriod;
 use App\Models\Invoice;
 use App\Models\JournalEntry;
 use App\Models\TaxRate;
@@ -29,6 +30,7 @@ class InvoiceApprovalWorkflowTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        Storage::fake('local');
 
         $this->company = Company::create([
             'name' => 'Approval Test Co',
@@ -135,6 +137,140 @@ class InvoiceApprovalWorkflowTest extends TestCase
         ]);
         $this->assertNotNull($invoice->attachment_path);
         Storage::disk('local')->assertExists($invoice->attachment_path);
+    }
+
+    public function test_purchase_invoice_requires_an_attachment_at_the_company_threshold(): void
+    {
+        $creator = $this->user('accountant');
+
+        $this->actingAs($creator)
+            ->from('/app/purchases')
+            ->post('/app/invoices', [
+                'type' => 'purchase',
+                'contact_id' => $this->supplier->id,
+                'supplier_invoice_number' => 'NO-RECEIPT-001',
+                'issue_date' => now()->toDateString(),
+                'due_date' => now()->addDays(30)->toDateString(),
+                'lines' => [[
+                    'account_id' => $this->expenseAccount->id,
+                    'tax_rate_id' => $this->taxRate->id,
+                    'description' => 'Office supplies',
+                    'quantity' => '1.000',
+                    'unit_price' => '100.000',
+                ]],
+            ])
+            ->assertSessionHasErrors('invoice_verification');
+    }
+
+    public function test_supplier_invoice_number_duplicates_are_checked_after_normalization(): void
+    {
+        $creator = $this->user('accountant');
+        $this->createPurchaseInvoice($creator, 100, 'AI-DUP-001');
+
+        $this->actingAs($creator)
+            ->from('/app/purchases')
+            ->post('/app/invoices', [
+                'type' => 'purchase',
+                'contact_id' => $this->supplier->id,
+                'supplier_invoice_number' => 'ai dup 001',
+                'issue_date' => now()->addDay()->toDateString(),
+                'due_date' => now()->addDays(31)->toDateString(),
+                'invoice_file' => UploadedFile::fake()->createWithContent('different-invoice.pdf', 'different-content'),
+                'lines' => [[
+                    'account_id' => $this->expenseAccount->id,
+                    'tax_rate_id' => $this->taxRate->id,
+                    'description' => 'Different supplies',
+                    'quantity' => '1.000',
+                    'unit_price' => '200.000',
+                ]],
+            ])
+            ->assertSessionHasErrors('invoice_verification');
+    }
+
+    public function test_purchase_invoice_is_rejected_when_its_fiscal_period_is_closed(): void
+    {
+        $creator = $this->user('accountant');
+        FiscalPeriod::query()
+            ->where('company_id', $this->company->id)
+            ->where('year', now()->year)
+            ->where('month', now()->month)
+            ->update(['status' => 'closed']);
+
+        $this->actingAs($creator)
+            ->from('/app/purchases')
+            ->post('/app/invoices', [
+                'type' => 'purchase',
+                'contact_id' => $this->supplier->id,
+                'supplier_invoice_number' => 'CLOSED-PERIOD-001',
+                'issue_date' => now()->toDateString(),
+                'due_date' => now()->addDays(30)->toDateString(),
+                'invoice_file' => UploadedFile::fake()->createWithContent('closed-period.pdf', 'closed-period'),
+                'lines' => [[
+                    'account_id' => $this->expenseAccount->id,
+                    'tax_rate_id' => $this->taxRate->id,
+                    'description' => 'Office supplies',
+                    'quantity' => '1.000',
+                    'unit_price' => '100.000',
+                ]],
+            ])
+            ->assertSessionHasErrors('invoice_verification');
+    }
+
+    public function test_reviewed_server_extraction_is_used_for_invoice_verification(): void
+    {
+        $creator = $this->user('accountant');
+        $path = 'local-ai/'.$this->company->id.'/reviewed-source.pdf';
+        Storage::disk('local')->put($path, 'original invoice source');
+        $extractionId = \Illuminate\Support\Facades\DB::table('local_invoice_extractions')->insertGetId([
+            'company_id' => $this->company->id,
+            'user_id' => $creator->id,
+            'status' => 'reviewed',
+            'path' => $path,
+            'original_name' => 'reviewed-source.pdf',
+            'result' => json_encode(['data' => [
+                'invoice_number' => 'OCR-ORIGINAL-001',
+                'invoice_date' => now()->toDateString(),
+                'total_amount' => 80,
+            ]]),
+            'reviewed_data' => json_encode([
+                'invoice_number' => 'OCR-EDITED-001',
+                'invoice_date' => now()->toDateString(),
+                'due_date' => now()->addDays(30)->toDateString(),
+                'total_amount' => 116,
+            ]),
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $this->actingAs($creator)
+            ->get('/app/purchases?extraction='.$extractionId)
+            ->assertOk()
+            ->assertSee('OCR-EDITED-001')
+            ->assertSee('name="extraction_id" value="'.$extractionId.'"', false);
+
+        $this->actingAs($creator)
+            ->post('/app/invoices', [
+                'type' => 'purchase',
+                'extraction_id' => $extractionId,
+                'contact_id' => $this->supplier->id,
+                'supplier_invoice_number' => 'OCR-EDITED-001',
+                'issue_date' => now()->toDateString(),
+                'due_date' => now()->addDays(30)->toDateString(),
+                'lines' => [[
+                    'account_id' => $this->expenseAccount->id,
+                    'tax_rate_id' => $this->taxRate->id,
+                    'description' => 'Extracted supplies',
+                    'quantity' => '1.000',
+                    'unit_price' => '100.000',
+                ]],
+            ])
+            ->assertRedirect(route('purchases'));
+
+        $invoice = Invoice::query()->where('supplier_invoice_number', 'OCR-EDITED-001')->firstOrFail();
+        $this->assertSame('OCR-ORIGINAL-001', $invoice->ocr_extracted['supplier_invoice_number']);
+        $this->assertContains('Invoice number was edited after extraction.', $invoice->risk_flags);
+        $this->assertContains('Total was edited after extraction.', $invoice->risk_flags);
+        $this->assertSame($path, $invoice->attachment_path);
     }
 
     public function test_ai_capture_cannot_be_submitted_without_a_source_document(): void
@@ -441,6 +577,7 @@ class InvoiceApprovalWorkflowTest extends TestCase
                 'supplier_invoice_number' => $supplierNumber,
                 'issue_date' => now()->toDateString(),
                 'due_date' => now()->addDays(30)->toDateString(),
+                'invoice_file' => UploadedFile::fake()->createWithContent('supplier-invoice.pdf', 'invoice-'.$supplierNumber),
                 'lines' => [[
                     'account_id' => $this->expenseAccount->id,
                     'tax_rate_id' => $this->taxRate->id,
